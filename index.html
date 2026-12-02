@@ -28963,6 +28963,175 @@ function wyRobustParse(raw) {
   try { solveStrictExactExamMath = window.solveStrictExactExamMath; } catch (e) {}
 })();
 
+
+// =========================================================================
+// ✏️ 1-3ನೇ ತರಗತಿ (ನಲಿಕಲಿ): ಪ್ರತಿ ಪ್ರಶ್ನೆಯ ಮುಂದೆ ಶಿಕ್ಷಕರ ಸಂಪಾದನಾ ಬಟನ್‌ಗಳು
+//    Edit | + / − ಒಂದು ಗೆರೆ | + / − ಜೋಡಿ ಗೆರೆ (ಇಂಗ್ಲಿಷ್‌ನಲ್ಲಿ 4 ಗೆರೆ) |
+//    ಬಾಕ್ಸ್ ಸೇರಿಸು / ತೆಗೆ | ಬಾಕ್ಸ್ ಎತ್ತರ + / −
+//    (ಬಟನ್‌ಗಳು ಮುದ್ರಣದಲ್ಲಿ ಕಾಣುವುದಿಲ್ಲ; ಬದಲಾವಣೆ ಪ್ರಶ್ನೆಯೊಂದಿಗೆ ಉಳಿಯುತ್ತದೆ)
+// =========================================================================
+(function installNalikaliTeacherEditTools() {
+  var st = document.createElement('style');
+  st.textContent = [
+    '.wynk-tools{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:3px;margin:1mm 0 1.5mm;font-family:inherit}',
+    '.wynk-tools button{padding:2px 6px;border-radius:5px;font-size:10px;font-weight:900;line-height:1.3;cursor:pointer;border:1px solid}',
+    '.wynk-tools .g{background:#d1fae5;color:#064e3b;border-color:#34d399}.wynk-tools .r{background:#ffe4e6;color:#881337;border-color:#fb7185}',
+    '.wynk-tools .a{background:#fef3c7;color:#78350f;border-color:#f59e0b}.wynk-tools .s{background:#f1f5f9;color:#334155;border-color:#cbd5e1}',
+    '.wynk-tools .e{background:#4f46e5;color:#fff;border-color:#4338ca}.wynk-tools .sep{width:1px;height:16px;background:#cbd5e1;margin:0 2px}',
+    '.wynk-sline{height:11mm;border-bottom:1.6px solid #000;margin:0 0 1mm}',
+    '.wynk-box{border:1.8px solid #000;border-radius:3mm;margin-top:2mm;break-inside:avoid;page-break-inside:avoid}',
+    '@media print{.wynk-tools{display:none !important}}'
+  ].join('\n');
+  document.head.appendChild(st);
+
+  var SINGLE_SEL = '.nk-ans-ruled-line, .wynk-sline';
+  var DOUBLE_SEL = '.wyk-2line, .wyk-4line, .nk-kannada-double-line, .nk-english-four-line';
+  var BOX_SEL = '.wyk-bigbox';
+
+  function isNK() {
+    var g = String((document.getElementById('cfg-class') || {}).value || '').replace(/\D/g, '');
+    return g === '1' || g === '2' || g === '3';
+  }
+  function isEnglish() {
+    var s = (document.getElementById('cfg-subject') || {}).value || '';
+    return /english/i.test(s) || ((document.getElementById('cfg-medium') || {}).value === 'english_medium');
+  }
+  function blocks() {
+    var p = document.getElementById('rendered-paper');
+    return p ? Array.from(p.querySelectorAll('.nk-section-block')) : [];
+  }
+  function own(block, sel) {
+    // ಈ ಪ್ರಶ್ನೆಯ ಒಳಗಿನ (ಮತ್ತು ನಾವು ಸೇರಿಸದ) ಅಂಶಗಳು
+    return Array.from(block.querySelectorAll(sel)).filter(function (el) { return !el.closest('.wynk-extra'); });
+  }
+  function hideTarget(el) {
+    var row = el.closest('.nk-qa-ans-row');
+    return row && row.querySelectorAll(SINGLE_SEL).length === 1 ? row : el;
+  }
+  function doubleLineHtml(en) {
+    return en ? '<div class="wyk-4line"><i></i><i></i></div>' : '<div class="wyk-2line"></div>';
+  }
+
+  // ಒಂದು ಪ್ರಶ್ನೆಯ ಬ್ಲಾಕ್‌ಗೆ ಶಿಕ್ಷಕರ ಆಯ್ಕೆಗಳನ್ನು ಅನ್ವಯಿಸು (ಪುನರಾವರ್ತಿಸಿದರೂ ಸುರಕ್ಷಿತ)
+  function apply(block, q, i) {
+    if (!block || !q) return;
+    var en = isEnglish();
+    // ೧. ಹಿಂದಿನ ಬದಲಾವಣೆಗಳನ್ನು ತೆಗೆದು ಮೂಲ ಸ್ಥಿತಿಗೆ
+    block.querySelectorAll('.wynk-extra, .wynk-tools').forEach(function (e) { e.remove(); });
+    block.querySelectorAll('[data-wynk-hidden]').forEach(function (e) { e.style.display = e.getAttribute('data-wynk-hidden'); e.removeAttribute('data-wynk-hidden'); });
+    block.querySelectorAll('[data-wynk-h0]').forEach(function (e) { e.style.height = e.getAttribute('data-wynk-h0'); e.removeAttribute('data-wynk-h0'); });
+
+    var addS = q.nkSingle || 0, addD = q.nkDouble || 0, delta = q.nkBoxDelta || 0;
+    function hideLast(sel, n) {
+      var list = own(block, sel).map(hideTarget).filter(function (e, k, a) { return a.indexOf(e) === k; });
+      for (var k = 0; k < n && list.length; k++) {
+        var el = list.pop();
+        el.setAttribute('data-wynk-hidden', el.style.display || '');
+        el.style.display = 'none';
+      }
+    }
+    if (addS < 0) hideLast(SINGLE_SEL, -addS);
+    if (addD < 0) hideLast(DOUBLE_SEL, -addD);
+
+    var existingBoxes = own(block, BOX_SEL);
+    var boxOn = (q.nkBox !== undefined) ? q.nkBox : existingBoxes.length > 0;
+    if (!boxOn) {
+      existingBoxes.forEach(function (b) { b.setAttribute('data-wynk-hidden', b.style.display || ''); b.style.display = 'none'; });
+    } else if (delta) {
+      existingBoxes.forEach(function (b) {
+        var m = String(b.style.height || '').match(/([\d.]+)\s*mm/);
+        var h = m ? parseFloat(m[1]) : ((b.getBoundingClientRect().height || 150) / 3.78);
+        b.setAttribute('data-wynk-h0', b.style.height || '');
+        b.style.height = Math.max(15, h + delta) + 'mm';
+      });
+    }
+
+    var extra = '';
+    for (var s = 0; s < addS; s++) extra += '<div class="wynk-sline"></div>';
+    for (var d = 0; d < addD; d++) extra += doubleLineHtml(en);
+    if (boxOn && existingBoxes.length === 0) extra += '<div class="wynk-box" style="height:' + Math.max(15, 40 + delta) + 'mm"></div>';
+    if (extra) block.insertAdjacentHTML('beforeend', '<div class="wynk-extra">' + extra + '</div>');
+
+    var dbl = en ? '4 ಗೆರೆ' : 'ಜೋಡಿ ಗೆರೆ';
+    var tools =
+      '<div class="wynk-tools no-print" data-wynk-i="' + i + '">' +
+        '<button type="button" class="g" data-a="s+" title="ಉತ್ತರ ಬರೆಯಲು ಒಂದು ಗೆರೆ ಸೇರಿಸಿ">+ ಒಂದು ಗೆರೆ</button>' +
+        '<button type="button" class="r" data-a="s-" title="ಒಂದು ಗೆರೆ ತೆಗೆಯಿರಿ">− ಒಂದು ಗೆರೆ</button>' +
+        '<span class="sep"></span>' +
+        '<button type="button" class="g" data-a="d+" title="ಬರೆಯುವ ' + dbl + ' ಪಟ್ಟಿ ಸೇರಿಸಿ">+ ' + dbl + '</button>' +
+        '<button type="button" class="r" data-a="d-" title="' + dbl + ' ಪಟ್ಟಿ ತೆಗೆಯಿರಿ">− ' + dbl + '</button>' +
+        '<span class="sep"></span>' +
+        (boxOn
+          ? '<button type="button" class="a" data-a="b+" title="ಬಾಕ್ಸ್ ಎತ್ತರ ಹೆಚ್ಚಿಸಿ">+ ಬಾಕ್ಸ್ ಎತ್ತರ</button>' +
+            '<button type="button" class="a" data-a="b-" title="ಬಾಕ್ಸ್ ಎತ್ತರ ಕಡಿಮೆ ಮಾಡಿ">− ಬಾಕ್ಸ್ ಎತ್ತರ</button>' +
+            '<button type="button" class="r" data-a="bx" title="ಬಾಕ್ಸ್ ತೆಗೆಯಿರಿ">✖ ಬಾಕ್ಸ್ ತೆಗೆ</button>'
+          : '<button type="button" class="a" data-a="bx" title="ಚಿತ್ರ ಬಿಡಿಸಲು/ಬರೆಯಲು ಖಾಲಿ ಬಾಕ್ಸ್ ಸೇರಿಸಿ">🖼️ ಬಾಕ್ಸ್ ಸೇರಿಸು</button>') +
+        ((q.nkSingle || q.nkDouble || q.nkBox !== undefined || q.nkBoxDelta) ? '<span class="sep"></span><button type="button" class="s" data-a="reset" title="ಮೂಲ ವಿನ್ಯಾಸಕ್ಕೆ ಹಿಂತಿರುಗಿ">↺ ಮೂಲ</button>' : '') +
+        '<span class="sep"></span><button type="button" class="e" data-a="edit" title="ಈ ಪ್ರಶ್ನೆ ಬದಲಿಸಿ"><i class="fa-solid fa-pen-to-square"></i> Edit</button>' +
+      '</div>';
+    var head = block.querySelector('.nk-section-head');
+    if (head) head.insertAdjacentHTML('afterend', tools); else block.insertAdjacentHTML('afterbegin', tools);
+  }
+
+  function decorateAll() {
+    if (!isNK()) return;
+    var qs = ((typeof appState !== 'undefined' ? appState : window.appState) || {}).activeGeneratedQuestions || [];
+    var bl = blocks();
+    if (!bl.length || bl.length !== qs.length) return;
+    bl.forEach(function (b, i) { try { apply(b, qs[i], i); } catch (e) { console.warn('nk tools', e); } });
+  }
+  window.wyNalikaliDecorateEditTools = decorateAll;
+
+  function toast(m) { try { showToast(m, 'info'); } catch (e) {} }
+
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target.closest && ev.target.closest('.wynk-tools button[data-a]');
+    if (!btn) return;
+    ev.preventDefault(); ev.stopPropagation();
+    var i = parseInt(btn.parentNode.getAttribute('data-wynk-i'), 10);
+    var qs = ((typeof appState !== 'undefined' ? appState : window.appState) || {}).activeGeneratedQuestions || [];
+    var q = qs[i], block = blocks()[i];
+    if (!q || !block) return;
+    var a = btn.getAttribute('data-a'), en = isEnglish();
+    if (a === 'edit') { if (typeof window.openPopupQuestionEditor === 'function') window.openPopupQuestionEditor(i); return; }
+    function limitMinus(sel, cur) {
+      // ಮೂಲ ಗೆರೆಗಳಿಗಿಂತ ಹೆಚ್ಚು ತೆಗೆಯಲು ಬಿಡಬೇಡಿ
+      var base = own(block, sel).map(hideTarget).filter(function (e, k, arr) { return arr.indexOf(e) === k && !e.closest('.wynk-extra'); }).length;
+      return cur - 1 >= -base;
+    }
+    if (a === 's+') { q.nkSingle = (q.nkSingle || 0) + 1; toast('➕ ಒಂದು ಗೆರೆ ಸೇರಿಸಲಾಗಿದೆ (ಪ್ರಶ್ನೆ ' + (i + 1) + ')'); }
+    else if (a === 's-') {
+      if (!limitMinus(SINGLE_SEL, q.nkSingle || 0)) return toast('⚠️ ಈ ಪ್ರಶ್ನೆಯಲ್ಲಿ ತೆಗೆಯಲು ಒಂದು-ಗೆರೆ ಇಲ್ಲ');
+      q.nkSingle = (q.nkSingle || 0) - 1; toast('➖ ಒಂದು ಗೆರೆ ತೆಗೆಯಲಾಗಿದೆ (ಪ್ರಶ್ನೆ ' + (i + 1) + ')');
+    }
+    else if (a === 'd+') { q.nkDouble = (q.nkDouble || 0) + 1; toast('➕ ' + (en ? '4 ಗೆರೆ' : 'ಜೋಡಿ ಗೆರೆ') + ' ಸೇರಿಸಲಾಗಿದೆ (ಪ್ರಶ್ನೆ ' + (i + 1) + ')'); }
+    else if (a === 'd-') {
+      if (!limitMinus(DOUBLE_SEL, q.nkDouble || 0)) return toast('⚠️ ಈ ಪ್ರಶ್ನೆಯಲ್ಲಿ ತೆಗೆಯಲು ' + (en ? '4 ಗೆರೆ' : 'ಜೋಡಿ ಗೆರೆ') + ' ಇಲ್ಲ');
+      q.nkDouble = (q.nkDouble || 0) - 1; toast('➖ ' + (en ? '4 ಗೆರೆ' : 'ಜೋಡಿ ಗೆರೆ') + ' ತೆಗೆಯಲಾಗಿದೆ (ಪ್ರಶ್ನೆ ' + (i + 1) + ')');
+    }
+    else if (a === 'bx') {
+      var hasExisting = own(block, BOX_SEL).length > 0;
+      var on = (q.nkBox !== undefined) ? q.nkBox : hasExisting;
+      q.nkBox = !on; toast(q.nkBox ? '🖼️ ಖಾಲಿ ಬಾಕ್ಸ್ ಸೇರಿಸಲಾಗಿದೆ' : '✖ ಬಾಕ್ಸ್ ತೆಗೆಯಲಾಗಿದೆ');
+    }
+    else if (a === 'b+') { q.nkBoxDelta = Math.min(150, (q.nkBoxDelta || 0) + 10); toast('📏 ಬಾಕ್ಸ್ ಎತ್ತರ ಹೆಚ್ಚಿಸಲಾಗಿದೆ'); }
+    else if (a === 'b-') { q.nkBoxDelta = Math.max(-80, (q.nkBoxDelta || 0) - 10); toast('📏 ಬಾಕ್ಸ್ ಎತ್ತರ ಕಡಿಮೆ ಮಾಡಲಾಗಿದೆ'); }
+    else if (a === 'reset') { delete q.nkSingle; delete q.nkDouble; delete q.nkBox; delete q.nkBoxDelta; toast('↺ ಮೂಲ ವಿನ್ಯಾಸಕ್ಕೆ ಹಿಂತಿರುಗಿಸಲಾಗಿದೆ'); }
+    apply(block, q, i);
+  }, true);
+
+  // ನಲಿಕಲಿ ಪತ್ರಿಕೆ ರೆಂಡರ್ ಆದ ಪ್ರತಿ ಬಾರಿಯೂ ಬಟನ್‌ಗಳನ್ನು ಸೇರಿಸು
+  var prevW = window.renderDedicatedNalikaliWorksheet;
+  if (typeof prevW === 'function') {
+    window.renderDedicatedNalikaliWorksheet = function () {
+      var r = prevW.apply(this, arguments);
+      try { decorateAll(); } catch (e) { console.warn('nk tools', e); }
+      return r;
+    };
+    try { renderDedicatedNalikaliWorksheet = window.renderDedicatedNalikaliWorksheet; } catch (e) {}
+  }
+})();
+
 </script>
 </body>
 </html>
