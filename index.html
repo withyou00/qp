@@ -24937,18 +24937,31 @@ function wyStrongKeyPart() {
   function trialLeft() { return Math.max(0, (+PRICES.trial || 0) - (+MEM.trial || 0)); }
 
   // ---------- ಪ್ರಶ್ನೆ ಬ್ಯಾಂಕ್‌ನಲ್ಲಿ ಏನಿದೆ (GitHub ಪಟ್ಟಿ) ----------
-  var BANK = { files: SNAPSHOT, at: 0 };
-  (function () { var c = lsGet('wy_bank_tree2', null); if (c && c.files && c.at > Date.now() - 6 * 3600e3) BANK = c; })();
+  // ಫೈಲ್ ಪಟ್ಟಿ: GitHub ಪಟ್ಟಿ + ಈ ಪುಟದೊಂದಿಗೆ ಬಂದ ಪಟ್ಟಿ (SNAPSHOT) ಎರಡನ್ನೂ ಸೇರಿಸಿ ಬಳಸುವುದು.
+  //   (GitHub API ಮಿತಿ ಮುಗಿದಾಗ / ಹಳೆಯ ಉಳಿಸಿದ ಪಟ್ಟಿ ಇದ್ದಾಗ 9, 10ನೇ ತರಗತಿ ಮಾಯವಾಗದಂತೆ)
+  function unionFiles(a) { var o = {}, out = []; (a || []).concat(SNAPSHOT).forEach(function (p) { if (p && !o[p]) { o[p] = 1; out.push(p); } }); return out; }
+  var BANK = { files: SNAPSHOT.slice(), at: 0 };
+  (function () { var c = lsGet('wy_bank_tree2', null); if (c && c.files && c.files.length) BANK = { files: unionFiles(c.files), at: (c.at > Date.now() - 6 * 3600e3) ? c.at : 0 }; })();
   async function refreshBank(force) {
     if (!force && BANK.at > Date.now() - 6 * 3600e3) return;
+    var files = [];
     try {
       var r = await fetch('https://api.github.com/repos/withyou00/withyouqbank/git/trees/main?recursive=1');
-      if (!r.ok) return;
-      var d = await r.json();
-      // ಖಾಲಿ (ಪ್ರಶ್ನೆ ಇಲ್ಲದ) ಫೈಲ್‌ಗಳನ್ನು ಲಭ್ಯ ಎಂದು ತೋರಿಸಬಾರದು
-      var files = (d.tree || []).filter(function (x) { return x.type === 'blob' && (x.size == null || x.size > 50); }).map(function (x) { return x.path; }).filter(function (p) { return /\.json$/i.test(p) && !/^images\//.test(p); });
-      if (files.length) { BANK = { files: files, at: Date.now() }; lsSet('wy_bank_tree2', BANK); }
+      if (r.ok) {
+        var d = await r.json();
+        // ಖಾಲಿ (ಪ್ರಶ್ನೆ ಇಲ್ಲದ) ಫೈಲ್‌ಗಳನ್ನು ಲಭ್ಯ ಎಂದು ತೋರಿಸಬಾರದು
+        files = (d.tree || []).filter(function (x) { return x.type === 'blob' && (x.size == null || x.size > 50); }).map(function (x) { return x.path; });
+      }
     } catch (e) {}
+    if (!files.length) {
+      // GitHub API ಸಿಗದಿದ್ದರೆ (ಗಂಟೆಗೆ 60 ಮಿತಿ) jsDelivr ಪಟ್ಟಿ
+      try {
+        var r2 = await fetch('https://data.jsdelivr.com/v1/package/gh/withyou00/withyouqbank@main/flat');
+        if (r2.ok) { var d2 = await r2.json(); files = (d2.files || []).filter(function (x) { return (x.size == null || x.size > 50); }).map(function (x) { return String(x.name || '').replace(/^\//, ''); }); }
+      } catch (e) {}
+    }
+    files = files.filter(function (p) { return /\.json$/i.test(p) && !/^images\//.test(p); });
+    if (files.length) { BANK = { files: unionFiles(files), at: Date.now() }; lsSet('wy_bank_tree2', { files: files, at: BANK.at }); }
   }
   function has(path) { return BANK.files.indexOf(path) !== -1; }
   // ಒಂದು ವಿಷಯದ ಭಾಗಗಳು ಲಭ್ಯವೇ: [ಭಾಗ1, ಭಾಗ2]
@@ -28787,7 +28800,7 @@ function wyRobustParse(raw) {
       var a = act(G[0]);
       var m = null;
       if (a || G.every(plainText)) { try { m = mergeGroup(G); } catch (e) { m = null; } }
-      if (m) { out.push(m); any = true; } else G.forEach(function (q) { out.push(q); });
+      if (m) { try { Object.defineProperty(m, '__wySrc', { value: G.map(function (q) { return qs.indexOf(q); }), enumerable: false, configurable: true }); } catch (e) {} out.push(m); any = true; } else G.forEach(function (q) { out.push(q); });
     });
     return any ? out : qs;
   }
@@ -28878,6 +28891,14 @@ function wyRobustParse(raw) {
       var args = Array.prototype.slice.call(arguments), M = null;
       try { M = mergeList(allQuestions); args[0] = M; } catch (e) {}
       var r = prev.apply(this, args);
+      // ಪ್ರತಿ ಬ್ಲಾಕ್‌ಗೆ ಮೂಲ ಪ್ರಶ್ನೆಯ ಕ್ರಮಸಂಖ್ಯೆ (ಶೀರ್ಷಿಕೆ ಜೋಡಣೆ/ಸ್ಥಳಾಂತರಕ್ಕೂ ಮುನ್ನ) — ಶಿಕ್ಷಕರ Edit ಬಟನ್‌ಗಳಿಗೆ
+      if (name === 'renderDedicatedNalikaliWorksheet') try {
+        var L = M || allQuestions, bl = document.querySelectorAll('#rendered-paper .nk-section-block');
+        if (Array.isArray(L) && bl.length === L.length) Array.prototype.forEach.call(bl, function (b, i) {
+          var src = (L[i] && L[i].__wySrc) || [allQuestions.indexOf(L[i])];
+          b.setAttribute('data-wyq', src.filter(function (x) { return x >= 0; }).join(','));
+        });
+      } catch (e) {}
       try { var g = grade(); if (g >= 1 && g <= 3) fixSections(after(), M); } catch (e) { console.warn('merge headings', e); }
       return r;
     };
@@ -29013,7 +29034,8 @@ function wyRobustParse(raw) {
   }
 
   // ಒಂದು ಪ್ರಶ್ನೆಯ ಬ್ಲಾಕ್‌ಗೆ ಶಿಕ್ಷಕರ ಆಯ್ಕೆಗಳನ್ನು ಅನ್ವಯಿಸು (ಪುನರಾವರ್ತಿಸಿದರೂ ಸುರಕ್ಷಿತ)
-  function apply(block, q, i) {
+  function apply(block, q, i, src) {
+    src = (src && src.length) ? src : [i];
     if (!block || !q) return;
     var en = isEnglish();
     // ೧. ಹಿಂದಿನ ಬದಲಾವಣೆಗಳನ್ನು ತೆಗೆದು ಮೂಲ ಸ್ಥಿತಿಗೆ
@@ -29067,18 +29089,36 @@ function wyRobustParse(raw) {
             '<button type="button" class="r" data-a="bx" title="ಬಾಕ್ಸ್ ತೆಗೆಯಿರಿ">✖ ಬಾಕ್ಸ್ ತೆಗೆ</button>'
           : '<button type="button" class="a" data-a="bx" title="ಚಿತ್ರ ಬಿಡಿಸಲು/ಬರೆಯಲು ಖಾಲಿ ಬಾಕ್ಸ್ ಸೇರಿಸಿ">🖼️ ಬಾಕ್ಸ್ ಸೇರಿಸು</button>') +
         ((q.nkSingle || q.nkDouble || q.nkBox !== undefined || q.nkBoxDelta) ? '<span class="sep"></span><button type="button" class="s" data-a="reset" title="ಮೂಲ ವಿನ್ಯಾಸಕ್ಕೆ ಹಿಂತಿರುಗಿ">↺ ಮೂಲ</button>' : '') +
-        '<span class="sep"></span><button type="button" class="e" data-a="edit" title="ಈ ಪ್ರಶ್ನೆ ಬದಲಿಸಿ"><i class="fa-solid fa-pen-to-square"></i> Edit</button>' +
+        '<span class="sep"></span>' + (src.length > 1
+          ? src.map(function (qi, k) { return '<button type="button" class="e" data-a="edit" data-q="' + qi + '" title="ಈ ಭಾಗದ ಪ್ರಶ್ನೆ ಬದಲಿಸಿ / ಬೇರೆ ಪ್ರಶ್ನೆ ಆರಿಸಿ">✏️ Edit ' + (en ? 'abcdefgh' : 'ಅಆಇಈಉಊಋಎ').charAt(k % 8) + '</button>'; }).join('')
+          : '<button type="button" class="e" data-a="edit" data-q="' + src[0] + '" title="ಈ ಪ್ರಶ್ನೆ ಬದಲಿಸಿ / ಬೇರೆ ಪ್ರಶ್ನೆ ಆರಿಸಿ">✏️ Edit</button>') +
       '</div>';
     var head = block.querySelector('.nk-section-head');
     if (head) head.insertAdjacentHTML('afterend', tools); else block.insertAdjacentHTML('afterbegin', tools);
   }
 
+  var busy = false;
+  // ಬ್ಲಾಕ್ → ಮೂಲ ಪ್ರಶ್ನೆಗಳ ಕ್ರಮಸಂಖ್ಯೆ (ಒಂದೇ ಶೀರ್ಷಿಕೆಯ ಪ್ರಶ್ನೆಗಳು ಜೋಡಣೆಯಾದರೂ ಸರಿಯಾಗಿ)
+  function srcOf(b, i, qs, bl) {
+    var a = b.getAttribute('data-wyq');
+    if (a != null && a !== '') return a.split(',').map(Number).filter(function (x) { return x >= 0 && x < qs.length; });
+    return bl.length === qs.length ? [i] : [];
+  }
   function decorateAll() {
     if (!isNK()) return;
     var qs = ((typeof appState !== 'undefined' ? appState : window.appState) || {}).activeGeneratedQuestions || [];
     var bl = blocks();
-    if (!bl.length || bl.length !== qs.length) return;
-    bl.forEach(function (b, i) { try { apply(b, qs[i], i); } catch (e) { console.warn('nk tools', e); } });
+    if (!bl.length || !qs.length) return;
+    busy = true;
+    try {
+      bl.forEach(function (b, i) {
+        try {
+          var src = srcOf(b, i, qs, bl);
+          if (!src.length || !qs[src[0]]) return;
+          apply(b, qs[src[0]], src[0], src);
+        } catch (e) { console.warn('nk tools', e); }
+      });
+    } finally { setTimeout(function () { busy = false; }, 0); }
   }
   window.wyNalikaliDecorateEditTools = decorateAll;
 
@@ -29090,10 +29130,16 @@ function wyRobustParse(raw) {
     ev.preventDefault(); ev.stopPropagation();
     var i = parseInt(btn.parentNode.getAttribute('data-wynk-i'), 10);
     var qs = ((typeof appState !== 'undefined' ? appState : window.appState) || {}).activeGeneratedQuestions || [];
-    var q = qs[i], block = blocks()[i];
+    var q = qs[i], block = btn.closest('.nk-section-block');
     if (!q || !block) return;
     var a = btn.getAttribute('data-a'), en = isEnglish();
-    if (a === 'edit') { if (typeof window.openPopupQuestionEditor === 'function') window.openPopupQuestionEditor(i); return; }
+    if (a === 'edit') {
+      var qi = parseInt(btn.getAttribute('data-q'), 10); if (!(qi >= 0)) qi = i;
+      if (typeof window.openPopupQuestionEditor === 'function') window.openPopupQuestionEditor(qi);
+      else toast('⚠️ ಸಂಪಾದಕ ಲಭ್ಯವಿಲ್ಲ');
+      return;
+    }
+    var src = srcOf(block, 0, qs, [block]);
     function limitMinus(sel, cur) {
       // ಮೂಲ ಗೆರೆಗಳಿಗಿಂತ ಹೆಚ್ಚು ತೆಗೆಯಲು ಬಿಡಬೇಡಿ
       var base = own(block, sel).map(hideTarget).filter(function (e, k, arr) { return arr.indexOf(e) === k && !e.closest('.wynk-extra'); }).length;
@@ -29117,7 +29163,7 @@ function wyRobustParse(raw) {
     else if (a === 'b+') { q.nkBoxDelta = Math.min(150, (q.nkBoxDelta || 0) + 10); toast('📏 ಬಾಕ್ಸ್ ಎತ್ತರ ಹೆಚ್ಚಿಸಲಾಗಿದೆ'); }
     else if (a === 'b-') { q.nkBoxDelta = Math.max(-80, (q.nkBoxDelta || 0) - 10); toast('📏 ಬಾಕ್ಸ್ ಎತ್ತರ ಕಡಿಮೆ ಮಾಡಲಾಗಿದೆ'); }
     else if (a === 'reset') { delete q.nkSingle; delete q.nkDouble; delete q.nkBox; delete q.nkBoxDelta; toast('↺ ಮೂಲ ವಿನ್ಯಾಸಕ್ಕೆ ಹಿಂತಿರುಗಿಸಲಾಗಿದೆ'); }
-    apply(block, q, i);
+    apply(block, q, i, src);
   }, true);
 
   // ನಲಿಕಲಿ ಪತ್ರಿಕೆ ರೆಂಡರ್ ಆದ ಪ್ರತಿ ಬಾರಿಯೂ ಬಟನ್‌ಗಳನ್ನು ಸೇರಿಸು
@@ -29130,6 +29176,22 @@ function wyRobustParse(raw) {
     };
     try { renderDedicatedNalikaliWorksheet = window.renderDedicatedNalikaliWorksheet; } catch (e) {}
   }
+
+  // ಬೇರೆ ಯಾವುದೇ ಮಾರ್ಗದಿಂದ ಪತ್ರಿಕೆ ಮತ್ತೆ ರಚನೆಯಾದರೂ (ಭಾಷೆ ಬದಲಾವಣೆ, ಪ್ರಶ್ನೆ ಬದಲಾವಣೆ, ಸರಳ ಜನರೇಟರ್) ಬಟನ್‌ಗಳು ತಪ್ಪದೆ ಬರಲಿ
+  var tmr = null;
+  var mo = new MutationObserver(function () {
+    if (busy || !isNK()) return;
+    clearTimeout(tmr);
+    tmr = setTimeout(function () {
+      var bl = blocks();
+      if (bl.length && bl.some(function (b) { return !b.querySelector(':scope > .wynk-tools'); })) decorateAll();
+    }, 120);
+  });
+  function watch() {
+    var p = document.getElementById('rendered-paper');
+    if (p && !p.__wynkWatch) { p.__wynkWatch = true; mo.observe(p, { childList: true, subtree: true }); }
+  }
+  watch(); setTimeout(watch, 1500); setInterval(watch, 4000);
 })();
 
 </script>
