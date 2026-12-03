@@ -433,6 +433,8 @@
       if (Array.isArray(q.matchPairs) && q.matchPairs.length > 0) return true;
       if (Array.isArray(q.pairs) && q.pairs.length > 0) return true;
       if (Array.isArray(q.colA) && Array.isArray(q.colB)) return true;
+      // A, B, C, D ಆಯ್ಕೆಗಳಿರುವ ಬಹು ಆಯ್ಕೆ ಪ್ರಶ್ನೆ (ಉದಾ: "Match the following and choose the correct answer") — ಹೊಂದಿಸುವ ಕೋಷ್ಟಕವಲ್ಲ
+      if (['a', 'b', 'c', 'd'].every(function (k) { return String(q[k] == null ? '' : q[k]).trim() !== ''; })) return false;
       const qText = String(q.q || '').toLowerCase();
       if (qText.includes('ಹೊಂದಿಸಿ ಬರೆಯಿರಿ') || qText.includes('match the following') || qText.includes('ಅ ಪಟ್ಟಿ') || qText.includes('ಅ ಗುಂಪು')) return true;
       return false;
@@ -29198,7 +29200,7 @@ function wyRobustParse(raw) {
 // =========================================================================
 // 🇬🇧 English ಮಾಧ್ಯಮ: GitHub ನ english_medium/class_X/ ಫೈಲ್‌ಗಳಿಂದ ಪ್ರಶ್ನೆ ಪತ್ರಿಕೆ
 //    ಫೈಲ್ ಹೆಸರುಗಳು ಕನ್ನಡ ಮಾಧ್ಯಮದಂತೆಯೇ: science_part1.json, mathematics_part2.json …
-//    English ಮಾಧ್ಯಮದ ಫೈಲ್ ಇನ್ನೂ ಇಲ್ಲದಿದ್ದರೆ ಮೊದಲಿನಂತೆ ಕನ್ನಡ ಮಾಧ್ಯಮದ ಫೈಲ್ ಬಳಕೆ.
+//    English ಮಾಧ್ಯಮದ ಫೈಲ್ ಇಲ್ಲದಿದ್ದರೆ ಆ ವಿಷಯ ಖಾಲಿ (ಕನ್ನಡ ಮಾಧ್ಯಮದ ಪ್ರಶ್ನೆಗಳು ಬರುವುದಿಲ್ಲ).
 // =========================================================================
 (function installEnglishMediumFiles() {
   var RX = /^(https:\/\/raw\.githubusercontent\.com\/withyou00\/withyouqbank\/[^\/]+\/)kannada_medium\/(class_\d+\/(?:kannada|english|hindi|mathematics|science|social_science|evs)(?:_part[12])?\.json)(\?.*)?$/i;
@@ -29210,14 +29212,13 @@ function wyRobustParse(raw) {
     try { url = (typeof input === 'string') ? input : (input && input.url) || ''; } catch (e) {}
     var m = (medium() === 'english_medium') ? url.match(RX) : null;
     if (m) {
-      try {
-        var res = await prev.call(this, m[1] + 'english_medium/' + m[2] + (m[3] || ''), init);
-        if (res && res.ok) return res;
-      } catch (e) {}
-      if (!warned[m[2]]) {
+      // English ಮಾಧ್ಯಮ: english_medium ಫೈಲ್ ಮಾತ್ರ — ಇಲ್ಲದಿದ್ದರೆ ಖಾಲಿ (ಕನ್ನಡ ಮಾಧ್ಯಮದ ಪಾಠಗಳನ್ನು ತೆಗೆದುಕೊಳ್ಳುವುದಿಲ್ಲ)
+      var res = await prev.call(this, m[1] + 'english_medium/' + m[2] + (m[3] || ''), init);
+      if ((!res || !res.ok) && /_part[12]\.json$/i.test(m[2]) && !warned[m[2]]) {
         warned[m[2]] = 1;
-        try { showToast('ℹ️ English ಮಾಧ್ಯಮದ ' + m[2].replace('class_', '').replace('/', 'ನೇ ತರಗತಿ ') + ' ಫೈಲ್ ಇನ್ನೂ ಇಲ್ಲ — ಕನ್ನಡ ಮಾಧ್ಯಮದ ಪ್ರಶ್ನೆಗಳನ್ನು ತೋರಿಸಲಾಗಿದೆ.', 'info'); } catch (e) {}
+        try { showToast('ℹ️ English ಮಾಧ್ಯಮದ ' + m[2].replace('class_', '').replace('/', 'ನೇ ತರಗತಿ ') + ' ಫೈಲ್ ಇನ್ನೂ ಸೇರಿಸಿಲ್ಲ — ಈ ವಿಷಯದ ಪ್ರಶ್ನೆಗಳು ಲಭ್ಯವಿಲ್ಲ.', 'warning'); } catch (e) {}
       }
+      return res;
     }
     return prev.apply(this, arguments);
   };
@@ -29255,6 +29256,7 @@ function wyRobustParse(raw) {
     o = o.replace(/(\d+)\s*ನೇ/g, function (m, n) { return ord(n); });
     o = o.replace(/[ಀ-೿][ಀ-೿\s\-–]*\(\s*([A-Za-z][^)]*)\)/g, '$1');
     o = o.replace(/ಗಣಿತ/g, 'Mathematics').replace(/ವಿಜ್ಞಾನ/g, 'Science').replace(/ಹಿಂದಿ/g, 'Hindi');
+    o = o.replace(/([A-Za-z][A-Za-z .]*?)\s*\(\s*\1\s*\)/g, '$1');   // "Social Science (Social Science)" → ಒಮ್ಮೆ
     return o;
   }
   function fix(root) {
