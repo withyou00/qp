@@ -29194,6 +29194,97 @@ function wyRobustParse(raw) {
   watch(); setTimeout(watch, 1500); setInterval(watch, 4000);
 })();
 
+
+// =========================================================================
+// 🇬🇧 English ಮಾಧ್ಯಮ: GitHub ನ english_medium/class_X/ ಫೈಲ್‌ಗಳಿಂದ ಪ್ರಶ್ನೆ ಪತ್ರಿಕೆ
+//    ಫೈಲ್ ಹೆಸರುಗಳು ಕನ್ನಡ ಮಾಧ್ಯಮದಂತೆಯೇ: science_part1.json, mathematics_part2.json …
+//    English ಮಾಧ್ಯಮದ ಫೈಲ್ ಇನ್ನೂ ಇಲ್ಲದಿದ್ದರೆ ಮೊದಲಿನಂತೆ ಕನ್ನಡ ಮಾಧ್ಯಮದ ಫೈಲ್ ಬಳಕೆ.
+// =========================================================================
+(function installEnglishMediumFiles() {
+  var RX = /^(https:\/\/raw\.githubusercontent\.com\/withyou00\/withyouqbank\/[^\/]+\/)kannada_medium\/(class_\d+\/(?:kannada|english|hindi|mathematics|science|social_science|evs)(?:_part[12])?\.json)(\?.*)?$/i;
+  var warned = {};
+  function medium() { return (document.getElementById('cfg-medium') || {}).value || ''; }
+  var prev = window.fetch;
+  window.fetch = async function (input, init) {
+    var url = '';
+    try { url = (typeof input === 'string') ? input : (input && input.url) || ''; } catch (e) {}
+    var m = (medium() === 'english_medium') ? url.match(RX) : null;
+    if (m) {
+      try {
+        var res = await prev.call(this, m[1] + 'english_medium/' + m[2] + (m[3] || ''), init);
+        if (res && res.ok) return res;
+      } catch (e) {}
+      if (!warned[m[2]]) {
+        warned[m[2]] = 1;
+        try { showToast('ℹ️ English ಮಾಧ್ಯಮದ ' + m[2].replace('class_', '').replace('/', 'ನೇ ತರಗತಿ ') + ' ಫೈಲ್ ಇನ್ನೂ ಇಲ್ಲ — ಕನ್ನಡ ಮಾಧ್ಯಮದ ಪ್ರಶ್ನೆಗಳನ್ನು ತೋರಿಸಲಾಗಿದೆ.', 'info'); } catch (e) {}
+      }
+    }
+    return prev.apply(this, arguments);
+  };
+  try { fetch = window.fetch; } catch (e) {}
+})();
+
+
+// =========================================================================
+// 🇬🇧 English ಮಾಧ್ಯಮ ಪತ್ರಿಕೆ: ಶಾಲೆಯ ಹೆಸರು, ಪರೀಕ್ಷೆಯ ಹೆಸರು, ವಿಷಯ/ತರಗತಿ/ದಿನಾಂಕ/ಅಂಕಗಳು — English ನಲ್ಲಿ
+//    (ಪತ್ರಿಕೆಯ ಮೇಲ್ಭಾಗ ಮಾತ್ರ; "I." ವಿಭಾಗದಿಂದ ಮುಂದಿನ ಪ್ರಶ್ನೆಗಳನ್ನು ಮುಟ್ಟುವುದಿಲ್ಲ)
+// =========================================================================
+(function installEnglishMediumHeader() {
+  function isEN() { return ((document.getElementById('cfg-medium') || {}).value || '') === 'english_medium'; }
+  function schoolKn() { return String((document.getElementById('cfg-school-name') || {}).value || '').trim(); }
+  function schoolEn() {
+    var i = document.getElementById('cfg-school-name-en'); var v = i ? i.value.trim() : '';
+    if (!v) { try { var m = JSON.parse(localStorage.getItem('wy_school_name_en') || '{}'); v = m[schoolKn()] || ''; } catch (e) {} }
+    if (!v && window.wySuggestSchoolEn) { try { v = window.wySuggestSchoolEn(schoolKn()); } catch (e) {} }
+    return v;
+  }
+  function ord(n) { n = +n; var s = (n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'); return n + s; }
+  var WORDS = [
+    [/ಸಂಕಲನಾತ್ಮಕ\s*ಮೌಲ್ಯಮಾಪನ/g, 'Summative Assessment'], [/ರೂಪಣಾತ್ಮಕ\s*ಮೌಲ್ಯಮಾಪನ/g, 'Formative Assessment'],
+    [/ಘಟಕ\s*ಪರೀಕ್ಷೆ/g, 'Unit Test'], [/ಕಲಿಕಾ\s*ಆಧಾರಿತ\s*ಮೌಲ್ಯಮಾಪನ/g, 'Learning Based Assessment'],
+    [/ವಿದ್ಯಾರ್ಥಿಯ\s*ಹೆಸರು/g, "Student's Name"], [/ಹಾಜರಾತಿ\s*ಸಂಖ್ಯೆ/g, 'Roll No.'], [/ನೋಂದಣಿ\s*ಸಂಖ್ಯೆ/g, 'Reg. No.'],
+    [/ಗರಿಷ್ಠ\s*ಅಂಕಗಳು/g, 'Max. Marks'], [/ಒಟ್ಟು\s*ಅಂಕಗಳು/g, 'Total Marks'], [/ಅಂಕಗಳು/g, 'Marks'],
+    [/ಸಮಾಜ\s*ವಿಜ್ಞಾನ/g, 'Social Science'], [/ಪರಿಸರ\s*ಅಧ್ಯಯನ/g, 'EVS'],
+    [/(\d+)\s*ನೇ\s*ತರಗತಿ/g, '$1'], [/ತರಗತಿ/g, 'Class'], [/ವಿಷಯ/g, 'Subject'], [/ದಿನಾಂಕ/g, 'Date'], [/ಸಮಯ/g, 'Time'],
+    [/ಗಂಟೆಗಳು|ಗಂಟೆ/g, 'Hours'], [/ನಿಮಿಷಗಳು|ನಿಮಿಷ/g, 'Minutes'], [/ಉತ್ತರ\s*ಸೂಚಿ|ಕೀ\s*ಉತ್ತರಗಳು|ಮಾದರಿ\s*ಉತ್ತರಗಳು/g, 'Answer Key']
+  ];
+  function tr(t) {
+    var o = t;
+    // "ವಿಜ್ಞಾನ (Science)" / "ಮೌಖಿಕ ಪರೀಕ್ಷೆ (Oral Examination)" → English ಭಾಗ ಮಾತ್ರ
+    WORDS.forEach(function (w) { o = o.replace(w[0], w[1]); });
+    o = o.replace(/(\d+)\s*ನೇ/g, function (m, n) { return ord(n); });
+    o = o.replace(/[ಀ-೿][ಀ-೿\s\-–]*\(\s*([A-Za-z][^)]*)\)/g, '$1');
+    o = o.replace(/ಗಣಿತ/g, 'Mathematics').replace(/ವಿಜ್ಞಾನ/g, 'Science').replace(/ಹಿಂದಿ/g, 'Hindi');
+    return o;
+  }
+  function fix(root) {
+    if (!root || !isEN()) return;
+    var kn = schoolKn(), en = schoolEn();
+    var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), n, list = [];
+    while ((n = w.nextNode())) {
+      var t = n.nodeValue;
+      if (/^\s*(I|1)\s*[\.\)]\s/.test(t) || (n.parentNode && n.parentNode.closest && n.parentNode.closest('.nk-section-block, .wynk-tools, .wyk-block'))) break;
+      list.push(n);
+    }
+    list.forEach(function (x) {
+      var t = x.nodeValue; if (!/[ಀ-೿]/.test(t)) return;
+      var nt = (kn && en && t.trim() === kn) ? t.replace(kn, en) : tr(t);
+      if (nt !== t) x.nodeValue = nt;
+    });
+  }
+  function run() { ['rendered-paper', 'rendered-key'].forEach(function (id) { try { fix(document.getElementById(id)); } catch (e) {} }); }
+  window.wyEnglishMediumHeader = run;
+  var tmr = null;
+  var mo = new MutationObserver(function () { if (!isEN()) return; clearTimeout(tmr); tmr = setTimeout(run, 150); });
+  function watch() { ['rendered-paper', 'rendered-key'].forEach(function (id) { var r = document.getElementById(id); if (r && !r.__wyEnH) { r.__wyEnH = true; mo.observe(r, { childList: true, subtree: true }); } }); }
+  watch(); setTimeout(watch, 1500); setInterval(watch, 4000);
+  // English ಮಾಧ್ಯಮಕ್ಕೂ "ಶಾಲೆಯ ಹೆಸರು (English)" ಪೆಟ್ಟಿಗೆ ತೋರಿಸು
+  function showEnBox() { var b = document.getElementById('wy-school-en-box'); if (b && isEN()) b.style.display = ''; }
+  document.addEventListener('change', function (e) { if (e.target && /^cfg-(medium|class|school-name)$/.test(e.target.id)) { setTimeout(showEnBox, 120); setTimeout(run, 200); } }, true);
+  document.addEventListener('input', function (e) { if (e.target && e.target.id === 'cfg-school-name-en' && isEN()) { clearTimeout(tmr); tmr = setTimeout(run, 400); } }, true);
+  setTimeout(showEnBox, 1200);
+})();
+
 </script>
 </body>
 </html>
