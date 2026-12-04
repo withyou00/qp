@@ -3004,15 +3004,23 @@ window.renderCompleteOfficialDSERTBlueprint = function(questions, totalMarks, su
   const isHindi = rawSubj.toLowerCase().includes('hindi') || rawSubj.includes('ಹಿಂದಿ');
   const totalQ = questions.length;
 
-  const kCount = questions.filter(q => String(q.obj||'').includes('ಜ್ಞಾನ') || String(q.obj||'').toLowerCase().includes('know') || String(q.obj||'').includes('ज्ञान')).length;
-  const uCount = questions.filter(q => String(q.obj||'').includes('ಗ್ರಹಿಕೆ') || String(q.obj||'').toLowerCase().includes('under') || String(q.obj||'').includes('बोध')).length;
-  const aCount = questions.filter(q => String(q.obj||'').includes('ಅಭಿವ್ಯಕ್ತಿ') || String(q.obj||'').toLowerCase().includes('appl') || String(q.obj||'').includes('अभिव್ಯक्ति')).length;
-  const sCount = Math.max(0, totalQ - (kCount + uCount + aCount));
-
-  const kMarks = Math.round(totalMarks * 0.25);
-  const uMarks = Math.round(totalMarks * 0.45);
-  const aMarks = Math.round(totalMarks * 0.20);
-  const sMarks = totalMarks - (kMarks + uMarks + aMarks);
+  // ✅ ಉದ್ದಿಷ್ಟ (obj) ಆಧಾರಿತ ನಿಜವಾದ ಹಂಚಿಕೆ — ಸ್ಥಿರ ಶೇಕಡಾ ಅಲ್ಲ
+  const __lv = (q) => {
+    const o = String((q && q.obj) || '').toLowerCase();
+    if (/ಕೌಶಲ|ಪ್ರಶಂಸೆ|ನಕ್ಷೆ|skill|appreciat|कौशल|प्रशंसा/.test(o)) return 's';
+    if (/ಅಭಿವ್ಯಕ್ತಿ|ಅನ್ವಯ|appl|express|अभिव्यक्ति|अनुप्रयोग|प्रयोग/.test(o)) return 'a';
+    if (/ಜ್ಞಾನ|ಸ್ಮರಣೆ|know|recall|remember|ज्ञान|स्मरण/.test(o)) return 'k';
+    if (/ಗ್ರಹಿಕೆ|ತಿಳುವಳಿಕೆ|under|comprehen|बोध|समझ/.test(o)) return 'u';
+    const mm = getExactQuestionMarks(q); return mm <= 1 ? 'k' : (mm >= 4 ? 'a' : 'u');
+  };
+  const __L = questions.map(__lv), __Mk = questions.map(q => getExactQuestionMarks(q));
+  const __cnt = (l) => __L.filter(x => x === l).length;
+  const __sum = (l) => __L.reduce((t, x, i) => t + (x === l ? __Mk[i] : 0), 0);
+  const kCount = __cnt('k'), uCount = __cnt('u'), aCount = __cnt('a'), sCount = __cnt('s');
+  const kMarks = __sum('k'), uMarks = __sum('u'), aMarks = __sum('a'), sMarks = __sum('s');
+  const __tm = kMarks + uMarks + aMarks + sMarks;
+  if (__tm > 0) totalMarks = __tm;
+  const __pc = (x) => totalMarks ? Math.round(x * 100 / totalMarks) : 0;
 
   const mcqCount = questions.filter(q => getCanonicalQuestionType(q) === 'mcq').length;
   const vsa1Count = questions.filter(q => getExactQuestionMarks(q) === 1 && getCanonicalQuestionType(q) !== 'mcq').length;
@@ -3030,24 +3038,24 @@ window.renderCompleteOfficialDSERTBlueprint = function(questions, totalMarks, su
     const defaultCh = isEnglish ? 'General Chapter' : (isHindi ? 'सामान्य पाठ' : 'ಸಾಮಾನ್ಯ ಘಟಕ');
     const ch = (q.chapter || defaultCh).trim();
     if (!chapterGroupMap.has(ch)) {
-      chapterGroupMap.set(ch, { count: 0, marks: 0, k_1m:0, k_2m:0, k_3m:0, u_1m:0, u_2m:0, u_3m:0, a_2m:0, a_3m:0, a_4m:0 });
+      chapterGroupMap.set(ch, { count: 0, marks: 0, c: { k: {}, u: {}, a: {} } });
     }
     const st = chapterGroupMap.get(ch);
     st.count += 1;
     const m = getExactQuestionMarks(q);
     st.marks += m;
 
-    const obj = String(q.obj || '').toLowerCase();
-    if (obj.includes('ಜ್ಞಾನ') || obj.includes('know') || obj.includes('ज्ञान')) {
-      if (m === 1) st.k_1m += 1; else if (m === 2) st.k_2m += 1; else st.k_3m += 1;
-    } else if (obj.includes('ಅಭಿವ್ಯಕ್ತಿ') || obj.includes('appl') || obj.includes('अभिव್ಯक्ति')) {
-      if (m === 2) st.a_2m += 1; else if (m === 3) st.a_3m += 1; else st.a_4m += 1;
-    } else {
-      if (m === 1) st.u_1m += 1; else if (m === 2) st.u_2m += 1; else st.u_3m += 1;
-    }
+    const __l = __lv(q), __key = (__l === 's') ? 'a' : __l;
+    st.c[__key][m] = (st.c[__key][m] || 0) + 1;
   });
 
   const sortedChapters = Array.from(chapterGroupMap.entries());
+  // ಪತ್ರಿಕೆಯಲ್ಲಿ ನಿಜವಾಗಿ ಇರುವ ಅಂಕಗಳ ಕಾಲಂಗಳು ಮಾತ್ರ
+  const __cols = { k: [], u: [], a: [] };
+  sortedChapters.forEach(([n, st]) => ['k', 'u', 'a'].forEach(l => Object.keys(st.c[l]).forEach(mk => { mk = +mk; if (__cols[l].indexOf(mk) < 0) __cols[l].push(mk); })));
+  ['k', 'u', 'a'].forEach(l => { __cols[l].sort((x, y) => x - y); if (!__cols[l].length) __cols[l] = [l === 'k' ? 1 : (l === 'u' ? 2 : 4)]; });
+  const __hdr = ['k', 'u', 'a'].map(l => __cols[l].map(mk => `<th style="width: 6%;">${mk}M</th>`).join('')).join('');
+  const __cells = (st) => ['k', 'u', 'a'].map(l => __cols[l].map(mk => `<td>${st.c[l][mk] ? `${st.c[l][mk]}(${mk})` : '-'}</td>`).join('')).join('');
 
   // =========================================================================
   // 🌟 1. ENGLISH BLUEPRINT (100% IN ENGLISH)
@@ -3064,10 +3072,10 @@ window.renderCompleteOfficialDSERTBlueprint = function(questions, totalMarks, su
           <table class="blueprint-official-table">
             <thead><tr><th>Sl.No.</th><th style="text-align:left;">Objectives</th><th>Percentage</th><th>Marks</th><th>Questions</th></tr></thead>
             <tbody>
-              <tr><td>1</td><td style="text-align:left;">Knowledge / Recall</td><td>25%</td><td>${kMarks}</td><td>${kCount || Math.round(totalQ*0.25)}</td></tr>
-              <tr><td>2</td><td style="text-align:left;">Understanding / Comprehension</td><td>45%</td><td>${uMarks}</td><td>${uCount || Math.round(totalQ*0.45)}</td></tr>
-              <tr><td>3</td><td style="text-align:left;">Application / Expression</td><td>20%</td><td>${aMarks}</td><td>${aCount || Math.round(totalQ*0.20)}</td></tr>
-              <tr><td>4</td><td style="text-align:left;">Skill / Appreciation</td><td>10%</td><td>${sMarks}</td><td>${sCount || Math.max(1, totalQ - (kCount+uCount+aCount))}</td></tr>
+              <tr><td>1</td><td style="text-align:left;">Knowledge / Recall</td><td>${__pc(kMarks)}%</td><td>${kMarks}</td><td>${kCount}</td></tr>
+              <tr><td>2</td><td style="text-align:left;">Understanding / Comprehension</td><td>${__pc(uMarks)}%</td><td>${uMarks}</td><td>${uCount}</td></tr>
+              <tr><td>3</td><td style="text-align:left;">Application / Expression</td><td>${__pc(aMarks)}%</td><td>${aMarks}</td><td>${aCount}</td></tr>
+              <tr><td>4</td><td style="text-align:left;">Skill / Appreciation</td><td>${__pc(sMarks)}%</td><td>${sMarks}</td><td>${sCount}</td></tr>
               <tr style="font-weight:900; background:#f1f5f9;"><td></td><td style="text-align:left;">Total</td><td>100%</td><td>${totalMarks}</td><td>${totalQ}</td></tr>
             </tbody>
           </table>
@@ -3126,22 +3134,14 @@ window.renderCompleteOfficialDSERTBlueprint = function(questions, totalMarks, su
             <tr>
               <th rowspan="2" style="width: 4%;">Sl.</th>
               <th rowspan="2" style="width: 26%; text-align:left;">Chapter Name</th>
-              <th colspan="3">Knowledge</th>
-              <th colspan="3">Understanding</th>
-              <th colspan="3">Application</th>
+              <th colspan="${__cols.k.length}">Knowledge</th>
+              <th colspan="${__cols.u.length}">Understanding</th>
+              <th colspan="${__cols.a.length}">Application</th>
               <th rowspan="2" style="width: 8%;">Total Marks</th>
               <th rowspan="2" style="width: 8%;">No. of Qns</th>
             </tr>
             <tr>
-              <th style="width: 6%;">1M</th>
-              <th style="width: 6%;">2M</th>
-              <th style="width: 6%;">3M</th>
-              <th style="width: 6%;">1M</th>
-              <th style="width: 6%;">2M</th>
-              <th style="width: 6%;">3M</th>
-              <th style="width: 6%;">2M</th>
-              <th style="width: 6%;">3M</th>
-              <th style="width: 6%;">4M</th>
+            ${__hdr}
             </tr>
           </thead>
           <tbody>
@@ -3149,24 +3149,16 @@ window.renderCompleteOfficialDSERTBlueprint = function(questions, totalMarks, su
               <tr>
                 <td>${i + 1}</td>
                 <td style="text-align:left; font-weight:700;">${escapeHtml(chName)}</td>
-                <td>${st.k_1m ? `${st.k_1m}(1)` : '-'}</td>
-                <td>${st.k_2m ? `${st.k_2m}(2)` : '-'}</td>
-                <td>${st.k_3m ? `${st.k_3m}(3)` : '-'}</td>
-                <td>${st.u_1m ? `${st.u_1m}(1)` : '-'}</td>
-                <td>${st.u_2m ? `${st.u_2m}(2)` : '-'}</td>
-                <td>${st.u_3m ? `${st.u_3m}(3)` : '-'}</td>
-                <td>${st.a_2m ? `${st.a_2m}(2)` : '-'}</td>
-                <td>${st.a_3m ? `${st.a_3m}(3)` : '-'}</td>
-                <td>${st.a_4m ? `${st.a_4m}(4)` : '-'}</td>
+              ${__cells(st)}
                 <td style="font-weight:900;">${st.marks}</td>
                 <td style="font-weight:900;">${st.count}</td>
               </tr>
             `).join('')}
             <tr style="font-weight:900; background:#f1f5f9;">
               <td colspan="2" style="text-align:right; padding-right:8px;">Total</td>
-              <td colspan="3">${kMarks}</td>
-              <td colspan="3">${uMarks}</td>
-              <td colspan="3">${aMarks + sMarks}</td>
+              <td colspan="${__cols.k.length}">${kMarks}</td>
+              <td colspan="${__cols.u.length}">${uMarks}</td>
+              <td colspan="${__cols.a.length}">${aMarks + sMarks}</td>
               <td>${totalMarks}</td>
               <td>${totalQ}</td>
             </tr>
@@ -3195,10 +3187,10 @@ window.renderCompleteOfficialDSERTBlueprint = function(questions, totalMarks, su
           <table class="blueprint-official-table">
             <thead><tr><th>क्र.सं.</th><th style="text-align:left;">उद्देश्य</th><th>प्रतिशत</th><th>अंक</th><th>प्रश्न</th></tr></thead>
             <tbody>
-              <tr><td>1</td><td style="text-align:left;">ज्ञान / स्मरण (Knowledge)</td><td>25%</td><td>${kMarks}</td><td>${kCount || Math.round(totalQ*0.25)}</td></tr>
-              <tr><td>2</td><td style="text-align:left;">बोध / समझ (Understanding)</td><td>45%</td><td>${uMarks}</td><td>${uCount || Math.round(totalQ*0.45)}</td></tr>
-              <tr><td>3</td><td style="text-align:left;">अभिव्यक्ति / प्रयोग (Application)</td><td>20%</td><td>${aMarks}</td><td>${aCount || Math.round(totalQ*0.20)}</td></tr>
-              <tr><td>4</td><td style="text-align:left;">कौशल / प्रशंसा (Skill)</td><td>10%</td><td>${sMarks}</td><td>${sCount || Math.max(1, totalQ - (kCount+uCount+aCount))}</td></tr>
+              <tr><td>1</td><td style="text-align:left;">ज्ञान / स्मरण (Knowledge)</td><td>${__pc(kMarks)}%</td><td>${kMarks}</td><td>${kCount}</td></tr>
+              <tr><td>2</td><td style="text-align:left;">बोध / समझ (Understanding)</td><td>${__pc(uMarks)}%</td><td>${uMarks}</td><td>${uCount}</td></tr>
+              <tr><td>3</td><td style="text-align:left;">अभिव्यक्ति / प्रयोग (Application)</td><td>${__pc(aMarks)}%</td><td>${aMarks}</td><td>${aCount}</td></tr>
+              <tr><td>4</td><td style="text-align:left;">कौशल / प्रशंसा (Skill)</td><td>${__pc(sMarks)}%</td><td>${sMarks}</td><td>${sCount}</td></tr>
               <tr style="font-weight:900; background:#f1f5f9;"><td></td><td style="text-align:left;">कुल</td><td>100%</td><td>${totalMarks}</td><td>${totalQ}</td></tr>
             </tbody>
           </table>
@@ -3257,22 +3249,14 @@ window.renderCompleteOfficialDSERTBlueprint = function(questions, totalMarks, su
             <tr>
               <th rowspan="2" style="width: 4%;">क्र.सं</th>
               <th rowspan="2" style="width: 26%; text-align:left;">पाठ का नाम</th>
-              <th colspan="3">ज्ञान / स्मरण</th>
-              <th colspan="3">बोध / समझ</th>
-              <th colspan="3">अभिव्यक्ति / प्रयोग</th>
+              <th colspan="${__cols.k.length}">ज्ञान / स्मरण</th>
+              <th colspan="${__cols.u.length}">बोध / समझ</th>
+              <th colspan="${__cols.a.length}">अभिव्यक्ति / प्रयोग</th>
               <th rowspan="2" style="width: 8%;">कुल अंक</th>
               <th rowspan="2" style="width: 8%;">प्रश्नों की संख्या</th>
             </tr>
             <tr>
-              <th style="width: 6%;">1M</th>
-              <th style="width: 6%;">2M</th>
-              <th style="width: 6%;">3M</th>
-              <th style="width: 6%;">1M</th>
-              <th style="width: 6%;">2M</th>
-              <th style="width: 6%;">3M</th>
-              <th style="width: 6%;">2M</th>
-              <th style="width: 6%;">3M</th>
-              <th style="width: 6%;">4M</th>
+            ${__hdr}
             </tr>
           </thead>
           <tbody>
@@ -3280,24 +3264,16 @@ window.renderCompleteOfficialDSERTBlueprint = function(questions, totalMarks, su
               <tr>
                 <td>${i + 1}</td>
                 <td style="text-align:left; font-weight:700;">${escapeHtml(chName)}</td>
-                <td>${st.k_1m ? `${st.k_1m}(1)` : '-'}</td>
-                <td>${st.k_2m ? `${st.k_2m}(2)` : '-'}</td>
-                <td>${st.k_3m ? `${st.k_3m}(3)` : '-'}</td>
-                <td>${st.u_1m ? `${st.u_1m}(1)` : '-'}</td>
-                <td>${st.u_2m ? `${st.u_2m}(2)` : '-'}</td>
-                <td>${st.u_3m ? `${st.u_3m}(3)` : '-'}</td>
-                <td>${st.a_2m ? `${st.a_2m}(2)` : '-'}</td>
-                <td>${st.a_3m ? `${st.a_3m}(3)` : '-'}</td>
-                <td>${st.a_4m ? `${st.a_4m}(4)` : '-'}</td>
+              ${__cells(st)}
                 <td style="font-weight:900;">${st.marks}</td>
                 <td style="font-weight:900;">${st.count}</td>
               </tr>
             `).join('')}
             <tr style="font-weight:900; background:#f1f5f9;">
               <td colspan="2" style="text-align:right; padding-right:8px;">कुल</td>
-              <td colspan="3">${kMarks}</td>
-              <td colspan="3">${uMarks}</td>
-              <td colspan="3">${aMarks + sMarks}</td>
+              <td colspan="${__cols.k.length}">${kMarks}</td>
+              <td colspan="${__cols.u.length}">${uMarks}</td>
+              <td colspan="${__cols.a.length}">${aMarks + sMarks}</td>
               <td>${totalMarks}</td>
               <td>${totalQ}</td>
             </tr>
@@ -3325,10 +3301,10 @@ window.renderCompleteOfficialDSERTBlueprint = function(questions, totalMarks, su
         <table class="blueprint-official-table">
           <thead><tr><th>ಕ್ರ.ಸಂ.</th><th style="text-align:left;">ಉದ್ದಿಷ್ಟಗಳು</th><th>ಶೇಕಡಾವಾರು</th><th>ಅಂಕಗಳು</th><th>ಪ್ರಶ್ನೆಗಳು</th></tr></thead>
           <tbody>
-            <tr><td>1</td><td style="text-align:left;">ಜ್ಞಾನ / ಸ್ಮರಣೆ (Knowledge)</td><td>25%</td><td>${kMarks}</td><td>${kCount || Math.round(totalQ*0.25)}</td></tr>
-            <tr><td>2</td><td style="text-align:left;">ಗ್ರಹಿಕೆ / ತಿಳುವಳಿಕೆ (Understanding)</td><td>45%</td><td>${uMarks}</td><td>${uCount || Math.round(totalQ*0.45)}</td></tr>
-            <tr><td>3</td><td style="text-align:left;">ಅಭಿವ್ಯಕ್ತಿ / ಅನ್ವಯ (Application)</td><td>20%</td><td>${aMarks}</td><td>${aCount || Math.round(totalQ*0.20)}</td></tr>
-            <tr><td>4</td><td style="text-align:left;">ಪ್ರಶಂಸೆ / ಕೌಶಲ / ನಕ್ಷೆ (Skill)</td><td>10%</td><td>${sMarks}</td><td>${sCount || Math.max(1, totalQ - (kCount+uCount+aCount))}</td></tr>
+            <tr><td>1</td><td style="text-align:left;">ಜ್ಞಾನ / ಸ್ಮರಣೆ (Knowledge)</td><td>${__pc(kMarks)}%</td><td>${kMarks}</td><td>${kCount}</td></tr>
+            <tr><td>2</td><td style="text-align:left;">ಗ್ರಹಿಕೆ / ತಿಳುವಳಿಕೆ (Understanding)</td><td>${__pc(uMarks)}%</td><td>${uMarks}</td><td>${uCount}</td></tr>
+            <tr><td>3</td><td style="text-align:left;">ಅಭಿವ್ಯಕ್ತಿ / ಅನ್ವಯ (Application)</td><td>${__pc(aMarks)}%</td><td>${aMarks}</td><td>${aCount}</td></tr>
+            <tr><td>4</td><td style="text-align:left;">ಪ್ರಶಂಸೆ / ಕೌಶಲ / ನಕ್ಷೆ (Skill)</td><td>${__pc(sMarks)}%</td><td>${sMarks}</td><td>${sCount}</td></tr>
             <tr style="font-weight:900; background:#f1f5f9;"><td></td><td style="text-align:left;">ಒಟ್ಟು</td><td>100%</td><td>${totalMarks}</td><td>${totalQ}</td></tr>
           </tbody>
         </table>
@@ -3387,22 +3363,14 @@ window.renderCompleteOfficialDSERTBlueprint = function(questions, totalMarks, su
           <tr>
             <th rowspan="2" style="width: 4%;">ಕ್ರ.ಸಂ</th>
             <th rowspan="2" style="width: 26%; text-align:left;">ಪಾಠದ ಹೆಸರು</th>
-            <th colspan="3">ಜ್ಞಾನ / ಸ್ಮರಣೆ</th>
-            <th colspan="3">ಗ್ರಹಿಕೆ / ತಿಳುವಳಿಕೆ</th>
-            <th colspan="3">ಅಭಿವ್ಯಕ್ತಿ / ಅನ್ವಯ</th>
+            <th colspan="${__cols.k.length}">ಜ್ಞಾನ / ಸ್ಮರಣೆ</th>
+            <th colspan="${__cols.u.length}">ಗ್ರಹಿಕೆ / ತಿಳುವಳಿಕೆ</th>
+            <th colspan="${__cols.a.length}">ಅಭಿವ್ಯಕ್ತಿ / ಅನ್ವಯ</th>
             <th rowspan="2" style="width: 8%;">ಒಟ್ಟು ಅಂಕ</th>
             <th rowspan="2" style="width: 8%;">ಪ್ರಶ್ನೆಗಳ ಸಂಖ್ಯೆ</th>
           </tr>
           <tr>
-            <th style="width: 6%;">1M</th>
-            <th style="width: 6%;">2M</th>
-            <th style="width: 6%;">3M</th>
-            <th style="width: 6%;">1M</th>
-            <th style="width: 6%;">2M</th>
-            <th style="width: 6%;">3M</th>
-            <th style="width: 6%;">2M</th>
-            <th style="width: 6%;">3M</th>
-            <th style="width: 6%;">4M</th>
+            ${__hdr}
           </tr>
         </thead>
         <tbody>
@@ -3410,24 +3378,16 @@ window.renderCompleteOfficialDSERTBlueprint = function(questions, totalMarks, su
             <tr>
               <td>${i + 1}</td>
               <td style="text-align:left; font-weight:700;">${escapeHtml(chName)}</td>
-              <td>${st.k_1m ? `${st.k_1m}(1)` : '-'}</td>
-              <td>${st.k_2m ? `${st.k_2m}(2)` : '-'}</td>
-              <td>${st.k_3m ? `${st.k_3m}(3)` : '-'}</td>
-              <td>${st.u_1m ? `${st.u_1m}(1)` : '-'}</td>
-              <td>${st.u_2m ? `${st.u_2m}(2)` : '-'}</td>
-              <td>${st.u_3m ? `${st.u_3m}(3)` : '-'}</td>
-              <td>${st.a_2m ? `${st.a_2m}(2)` : '-'}</td>
-              <td>${st.a_3m ? `${st.a_3m}(3)` : '-'}</td>
-              <td>${st.a_4m ? `${st.a_4m}(4)` : '-'}</td>
+              ${__cells(st)}
               <td style="font-weight:900;">${st.marks}</td>
               <td style="font-weight:900;">${st.count}</td>
             </tr>
           `).join('')}
           <tr style="font-weight:900; background:#f1f5f9;">
             <td colspan="2" style="text-align:right; padding-right:8px;">ಒಟ್ಟು</td>
-            <td colspan="3">${kMarks}</td>
-            <td colspan="3">${uMarks}</td>
-            <td colspan="3">${aMarks + sMarks}</td>
+            <td colspan="${__cols.k.length}">${kMarks}</td>
+            <td colspan="${__cols.u.length}">${uMarks}</td>
+            <td colspan="${__cols.a.length}">${aMarks + sMarks}</td>
             <td>${totalMarks}</td>
             <td>${totalQ}</td>
           </tr>
@@ -11207,10 +11167,25 @@ window.renderDedicatedNalikaliBlueprint = function(questions, totalMarks, subjec
   if (!container) return;
 
   var totalQ = questions.length;
-  var c1Marks = Math.round(totalMarks * 0.25); // ಆಲಿಸುವಿಕೆ ಮತ್ತು ಗ್ರಹಿಕೆ
-  var c2Marks = Math.round(totalMarks * 0.30); // ಓದುವಿಕೆ & ಅಕ್ಷರ ಗುರುತಿಸುವಿಕೆ
-  var c3Marks = Math.round(totalMarks * 0.35); // ಬರವಣಿಗೆ & ಪದ ರಚನೆ
-  var c4Marks = totalMarks - (c1Marks + c2Marks + c3Marks); // ಸೃಜನಶೀಲತೆ
+  // ✅ ಪ್ರತಿ ಚಟುವಟಿಕೆಯನ್ನು ಅದರ ಸ್ವರೂಪದಿಂದ ಸಾಮರ್ಥ್ಯಕ್ಕೆ ಹಂಚುವುದು (ಸ್ಥಿರ ಶೇಕಡಾ/ಊಹೆಯ ಬದಲು ನಿಜವಾದ ಲೆಕ್ಕ)
+  //    1 = ಗ್ರಹಿಕೆ (ಆರಿಸು/ಹೊಂದಿಸು/ಉತ್ತರಿಸು), 2 = ಅಕ್ಷರ ಜ್ಞಾನ/ಓದು, 3 = ಬರವಣಿಗೆ, 4 = ಸೃಜನಶೀಲತೆ
+  function __nkCat(q) {
+    var o = String((q && q.obj) || '').toLowerCase();
+    if (/ಸೃಜನ|creativ/.test(o)) return 4;
+    if (/ಆಲಿಸು|ಗ್ರಹಿಕೆ|ತಿಳುವಳಿಕೆ|listen|comprehen/.test(o)) return 1;
+    if (/ಓದು|ಅಕ್ಷರ|read|letter|decod/.test(o)) return 2;
+    if (/ಬರವಣಿಗೆ|ಬರೆ|writ/.test(o)) return 3;
+    var t = String((q && q.q) || '').toLowerCase(), ct = '';
+    try { ct = getCanonicalQuestionType(q) || ''; } catch (e) {}
+    if (ct === 'mcq' || ct === 'match' || /ಹೊಂದಿಸ|ಜೋಡಿಸ|ಆರಿಸ|ಗುರುತು ಹಾಕ|✓|✔|match|choose|tick|ಉತ್ತರಿಸಿ|answer the/.test(t)) return 1;
+    if (/ಅಕ್ಷರ|ಓದಿ|ಓದು|ಗುರುತಿಸ|ಸುತ್ತು|ಧ್ವನಿ|letter|read|circle|identify|sound/.test(t)) return 2;
+    return 3;
+  }
+  var __cat = questions.map(__nkCat), __mk = questions.map(function (q) { return getExactQuestionMarks(q); });
+  function __cm(c) { return __cat.reduce(function (t, x, i) { return t + (x === c ? __mk[i] : 0); }, 0); }
+  var c1Marks = __cm(1), c2Marks = __cm(2), c3Marks = __cm(3), c4Marks = __cm(4);
+  var __tot = c1Marks + c2Marks + c3Marks + c4Marks; if (__tot > 0) totalMarks = __tot;
+  function __pc(x) { return totalMarks ? Math.round(x * 100 / totalMarks) : 0; }
 
   var easyMarks = Math.round(totalMarks * 0.40);
   var avgMarks = Math.round(totalMarks * 0.45);
@@ -11231,7 +11206,8 @@ window.renderDedicatedNalikaliBlueprint = function(questions, totalMarks, subjec
     return {
       r: r,
       title: title,
-      marks: m
+      marks: m,
+      cat: __cat[idx]
     };
   });
 
@@ -11247,10 +11223,10 @@ window.renderDedicatedNalikaliBlueprint = function(questions, totalMarks, subjec
         <table class="blueprint-official-table">
           <thead><tr><th>ಕ್ರ.ಸಂ.</th><th style="text-align:left;">ಕಲಿಕಾ ಸಾಮರ್ಥ್ಯಗಳು / ಮೈಲಿಗಲ್ಲು</th><th>ಶೇಕಡಾವಾರು</th><th>ಅಂಕಗಳು</th></tr></thead>
           <tbody>
-            <tr><td>1</td><td style="text-align:left;">ಆಲಿಸುವಿಕೆ ಮತ್ತು ಗ್ರಹಿಕೆ (Listening & Comprehension)</td><td>25%</td><td>${c1Marks}</td></tr>
-            <tr><td>2</td><td style="text-align:left;">ಓದುವಿಕೆ ಮತ್ತು ಅಕ್ಷರ ಗುರುತಿಸುವಿಕೆ (Reading & Decoding)</td><td>30%</td><td>${c2Marks}</td></tr>
-            <tr><td>3</td><td style="text-align:left;">ಬರವಣಿಗೆ ಮತ್ತು ಪದ ರಚನೆ (Writing & Word Formation)</td><td>35%</td><td>${c3Marks}</td></tr>
-            <tr><td>4</td><td style="text-align:left;">ಸೃಜನಶೀಲತೆ / ಭಾಷಾಭ್ಯಾಸ (Language Skills)</td><td>10%</td><td>${c4Marks}</td></tr>
+            <tr><td>1</td><td style="text-align:left;">ಆಲಿಸುವಿಕೆ ಮತ್ತು ಗ್ರಹಿಕೆ (Listening & Comprehension)</td><td>${__pc(c1Marks)}%</td><td>${c1Marks}</td></tr>
+            <tr><td>2</td><td style="text-align:left;">ಓದುವಿಕೆ ಮತ್ತು ಅಕ್ಷರ ಗುರುತಿಸುವಿಕೆ (Reading & Decoding)</td><td>${__pc(c2Marks)}%</td><td>${c2Marks}</td></tr>
+            <tr><td>3</td><td style="text-align:left;">ಬರವಣಿಗೆ ಮತ್ತು ಪದ ರಚನೆ (Writing & Word Formation)</td><td>${__pc(c3Marks)}%</td><td>${c3Marks}</td></tr>
+            <tr><td>4</td><td style="text-align:left;">ಸೃಜನಶೀಲತೆ / ಭಾಷಾಭ್ಯಾಸ (Language Skills)</td><td>${__pc(c4Marks)}%</td><td>${c4Marks}</td></tr>
             <tr style="font-weight:900; background:#f1f5f9;"><td></td><td style="text-align:left;">ಒಟ್ಟು</td><td>100%</td><td>${totalMarks}</td></tr>
           </tbody>
         </table>
@@ -11263,9 +11239,9 @@ window.renderDedicatedNalikaliBlueprint = function(questions, totalMarks, subjec
           <table class="blueprint-official-table">
             <thead><tr><th>ಕ್ರ.ಸಂ.</th><th style="text-align:left;">ಸ್ವರೂಪ</th><th>ಅಂಕ</th><th>%</th></tr></thead>
             <tbody>
-              <tr><td>1</td><td style="text-align:left;">ವಸ್ತುನಿಷ್ಠ / ಹೊಂದಿಸಿ ಬರೆ</td><td>${Math.round(totalMarks * 0.25)}</td><td>25%</td></tr>
-              <tr><td>2</td><td style="text-align:left;">ಪದ ರಚನೆ / ಬಿಟ್ಟ ಅಕ್ಷರ</td><td>${Math.round(totalMarks * 0.40)}</td><td>40%</td></tr>
-              <tr><td>3</td><td style="text-align:left;">ನಕಲು ಬರವಣಿಗೆ / ಪ್ರಶ್ನೋತ್ತರ</td><td>${totalMarks - Math.round(totalMarks * 0.65)}</td><td>35%</td></tr>
+              <tr><td>1</td><td style="text-align:left;">ವಸ್ತುನಿಷ್ಠ / ಹೊಂದಿಸಿ ಬರೆ</td><td>${c1Marks}</td><td>${__pc(c1Marks)}%</td></tr>
+              <tr><td>2</td><td style="text-align:left;">ಪದ ರಚನೆ / ಬಿಟ್ಟ ಅಕ್ಷರ</td><td>${c2Marks}</td><td>${__pc(c2Marks)}%</td></tr>
+              <tr><td>3</td><td style="text-align:left;">ನಕಲು ಬರವಣಿಗೆ / ಪ್ರಶ್ನೋತ್ತರ</td><td>${c3Marks + c4Marks}</td><td>${__pc(c3Marks + c4Marks)}%</td></tr>
               <tr style="font-weight:900; background:#f1f5f9;"><td></td><td style="text-align:left;">ಒಟ್ಟು</td><td>${totalMarks}</td><td>100%</td></tr>
             </tbody>
           </table>
@@ -11335,12 +11311,12 @@ window.renderDedicatedNalikaliBlueprint = function(questions, totalMarks, subjec
               <tr>
                 <td>${i + 1}</td>
                 <td style="text-align:left; font-weight:700;">${act.r} ${escapeHtml(act.title)}</td>
-                <td>${i % 2 === 0 ? act.marks : '-'}</td>
-                <td>${i % 2 === 0 ? 1 : '-'}</td>
-                <td>${i % 2 !== 0 && i < 5 ? act.marks : '-'}</td>
-                <td>${i % 2 !== 0 && i < 5 ? 1 : '-'}</td>
-                <td>${i >= 5 ? act.marks : '-'}</td>
-                <td>${i >= 5 ? 1 : '-'}</td>
+                <td>${act.cat === 1 ? act.marks : '-'}</td>
+                <td>${act.cat === 1 ? 1 : '-'}</td>
+                <td>${act.cat === 2 ? act.marks : '-'}</td>
+                <td>${act.cat === 2 ? 1 : '-'}</td>
+                <td>${act.cat >= 3 ? act.marks : '-'}</td>
+                <td>${act.cat >= 3 ? 1 : '-'}</td>
                 <td style="font-weight:900;">${act.marks}</td>
               </tr>
             `;
