@@ -26970,6 +26970,36 @@ function wyStrongKeyPart() {
     return true;
   }
 
+  // ---------- FA-1 ರಿಂದ FA-4: ಶಿಕ್ಷಕರು ಆರಿಸಿದ ಪಾಠಗಳು ಮಾತ್ರ ----------
+  function isFA() { var ex = $('cfg-exam-type'); return !!(ex && !ex.disabled && /FA-[1-4]/.test(ex.value) && !ENTRANCE_RX.test((($('cfg-subject') || {}).value) || '')); }
+  function chapBoxes() { return Array.from(document.querySelectorAll('input[name="selected_chapter"]')); }
+  function faKey() { return ['cfg-medium', 'cfg-class', 'cfg-subject', 'cfg-exam-type', 'cfg-part'].map(function (id) { return ($(id) || {}).value || ''; }).join('|'); }
+  function syncFA() {
+    if (!isFA()) {
+      // FA ಇಂದ ಬೇರೆ ಪರೀಕ್ಷೆಗೆ ಬಂದಾಗ ಎಲ್ಲಾ ಪಾಠಗಳನ್ನು ಮೊದಲಿನಂತೆ ಮಾಡು
+      if (ST.faKey) { ST.faKey = null; ST.faPicks = null; ST.advChapters = false; ST.lbaPicked = false; chapBoxes().forEach(function (c) { c.checked = true; }); }
+      return;
+    }
+    var k = faKey();
+    if (ST.faKey !== k) { ST.faKey = k; ST.faPicks = {}; }
+    chapBoxes().forEach(function (c) { c.checked = !!ST.faPicks[c.value]; });
+  }
+  function readFA() { if (!isFA()) return; ST.faKey = faKey(); ST.faPicks = {}; chapBoxes().forEach(function (c) { if (c.checked) ST.faPicks[c.value] = true; }); }
+  function faCount() { return chapBoxes().filter(function (c) { return c.checked; }).length; }
+  // "ಹೆಚ್ಚಿನ ಆಯ್ಕೆಗಳು" ಒಳಗಿನ ಬಟನ್ ಒತ್ತಿದರೂ, ಪಾಠ ಆರಿಸದೆ FA ಪತ್ರಿಕೆ ರಚನೆಯಾಗಬಾರದು
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest('#btn-generate'); if (!t || !isFA()) return;
+    syncFA();
+    if (chapBoxes().length && !faCount()) { e.preventDefault(); e.stopImmediatePropagation(); toast('FA ಪರೀಕ್ಷೆಗೆ ಮೊದಲು ಮುಗಿದಿರುವ ಪಾಠಗಳನ್ನು ಆರಿಸಿ.', true); }
+  }, true);
+  document.addEventListener('change', function (e) {
+    if (e.target && e.target.name === 'selected_chapter' && e.isTrusted) readFA();
+  }, true);
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('button[onclick*="toggleChapters"]');
+    if (b) setTimeout(function () { readFA(); later(); }, 0);
+  }, true);
+
   // ---------- ಚಿತ್ರಣ ----------
   function render() {
     if (!mount()) return;
@@ -26984,6 +27014,8 @@ function wyStrongKeyPart() {
     var isEntrance = (ex && ex.disabled) || ENTRANCE_RX.test(sub && sub.value);
     var curExam = isEntrance ? null : examInfo(ex && ex.value);
     var isLBA = !!(curExam && /LBA|ಘಟಕ/i.test(ex.value));
+    var fa = isFA();
+    syncFA();
     var pv = part ? part.value : '';
     var mk = parseInt(($('cfg-total-marks') || {}).value) || 0;
     var qn = (($('cfg-total-questions') || {}).value || '');
@@ -27017,13 +27049,14 @@ function wyStrongKeyPart() {
     if (isEntrance) units = '<div class="m-empty"><b>🌟 ಪ್ರವೇಶ / ಸ್ಪರ್ಧಾತ್ಮಕ ಪರೀಕ್ಷೆ</b><span>ಪೂರ್ಣ ಪಠ್ಯಕ್ರಮದಿಂದ ' + esc(mk) + ' ಅಂಕದ ಪತ್ರಿಕೆ. ನೇರವಾಗಿ "ಪತ್ರಿಕೆ ರಚಿಸಿ" ಒತ್ತಿ.</span></div>';
     else if (!chs.length) units = '<div class="m-empty"><b>ಪಾಠಗಳು ಲೋಡ್ ಆಗುತ್ತಿವೆ…</b><span>ಸ್ವಲ್ಪ ಕ್ಷಣ ಕಾಯಿರಿ. ಬರದಿದ್ದರೆ ಈ ವಿಷಯದ ಪ್ರಶ್ನೆಗಳು ಇನ್ನೂ ಸೇರ್ಪಡೆಯಾಗುತ್ತಿವೆ.</span></div>';
     else units = '<div class="m-units">' + chs.map(function (c, i) {
-      var inc = isLBA ? (ST.lbaPicked && c.checked) : (ST.advChapters ? c.checked : true);
-      var act = isLBA
+      var inc = fa ? c.checked : isLBA ? (ST.lbaPicked && c.checked) : (ST.advChapters ? c.checked : true);
+      var act = (isLBA || fa)
         ? '<button type="button" data-qg-ch="' + esc(c.value) + '" class="m-btn sm' + (inc ? ' pri' : '') + '">' + (inc ? '✓ ಆರಿಸಲಾಗಿದೆ' : 'ಆರಿಸಿ') + '</button>'
         : '<span class="m-pill' + (inc ? '' : ' off') + '">' + (inc ? '✓ ಸೇರಿದೆ' : 'ಸೇರಿಲ್ಲ') + '</span>';
-      return '<div class="m-unit' + (isLBA ? ' pick' : '') + (inc ? ' inc' : '') + '"' + (isLBA ? ' data-qg-ch="' + esc(c.value) + '"' : '') + '><span class="no">' + esc(chapNo(c.value, i)) + '</span><div><b>' + esc(chapTitle(c.value)) + '</b></div><div class="acts">' + act + '</div></div>';
+      return '<div class="m-unit' + ((isLBA || fa) ? ' pick' : '') + (inc ? ' inc' : '') + '"' + ((isLBA || fa) ? ' data-qg-ch="' + esc(c.value) + '"' : '') + '><span class="no">' + esc(chapNo(c.value, i)) + '</span><div><b>' + esc(chapTitle(c.value)) + '</b></div><div class="acts">' + act + '</div></div>';
     }).join('') + '</div>';
     var hint = isLBA ? (ST.lbaPicked && chs.some(function (c) { return c.checked; }) ? '' : '<p class="m-hint">👆 ಘಟಕ ಪರೀಕ್ಷೆ: ಯಾವ ಪಾಠ(ಗಳು) ಎಂದು ಒತ್ತಿ ಆರಿಸಿ</p>') : '';
+    if (fa && chs.length) hint = faCount() ? '<p class="m-hint">✓ ' + faCount() + ' ಪಾಠ ಆರಿಸಲಾಗಿದೆ. ತೆಗೆಯಲು ಮತ್ತೆ ಒತ್ತಿ.</p>' : '<p class="m-hint">👆 ' + curExam.label + ' ಪರೀಕ್ಷೆ: ಮುಗಿದಿರುವ ಪಾಠಗಳನ್ನು ಒತ್ತಿ ಆರಿಸಿ</p>';
     html += '<div id="wy-qg-lock"></div>' +
       '<div class="m-card"><div class="m-sec-h m-pad-h"><h2>' + esc(title) + '</h2><span class="m-muted m-small">' + esc(meta) + (chs.length && !isEntrance ? ' · ' + chs.length + ' ಪಾಠಗಳು' : '') + '</span></div>' + hint + units + '</div>';
     var keepScroll = window.scrollY;
@@ -27127,17 +27160,21 @@ function wyStrongKeyPart() {
     if (d.qgLay != null) { var l = $('cfg-paper-layout-mode'); l.value = d.qgLay; fire(l); later(); return; }
     if (d.qgCh != null) {
       var boxes = Array.from(document.querySelectorAll('input[name="selected_chapter"]'));
-      if (!ST.lbaPicked) { boxes.forEach(function (c) { c.checked = false; }); ST.lbaPicked = true; }
-      var cb = boxes.filter(function (c) { return c.value === d.qgCh; })[0]; if (cb) { cb.checked = !cb.checked; fire(cb); }
+      if (isFA()) syncFA();
+      else if (!ST.lbaPicked) { boxes.forEach(function (c) { c.checked = false; }); ST.lbaPicked = true; }
+      var cb = boxes.filter(function (c) { return c.value === d.qgCh; })[0]; if (cb) { cb.checked = !cb.checked; readFA(); fire(cb); }
       later(); return;
     }
     if (t.id === 'wy-qg-go') {
       var exv = ($('cfg-exam-type') || {}).value || '';
       var all = Array.from(document.querySelectorAll('input[name="selected_chapter"]'));
       if (!all.length) return toast('ಈ ವಿಷಯದ ಪ್ರಶ್ನೆಗಳು ಇನ್ನೂ ಲೋಡ್ ಆಗಿಲ್ಲ / ಲಭ್ಯವಿಲ್ಲ. ಸ್ವಲ್ಪ ಕಾದು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.', true);
-      if (/LBA|ಘಟಕ/i.test(exv)) {
+      if (isFA()) {
+        syncFA();
+        if (!faCount()) return toast('FA ಪರೀಕ್ಷೆಗೆ ಮೊದಲು ಮುಗಿದಿರುವ ಪಾಠಗಳನ್ನು ಆರಿಸಿ.', true);
+      } else if (/LBA|ಘಟಕ/i.test(exv)) {
         if (!ST.lbaPicked || !all.some(function (c) { return c.checked; })) return toast('ಘಟಕ ಪರೀಕ್ಷೆಗೆ ಮೊದಲು ಪಾಠವನ್ನು ಆರಿಸಿ.', true);
-      } else if (!ST.advChapters) all.forEach(function (c) { c.checked = true; });
+      } else { syncFA(); if (!ST.advChapters) all.forEach(function (c) { c.checked = true; }); }
       var btn = $('btn-generate'); if (btn) btn.click(); else if (window.generateExamPackageFromBank) window.generateExamPackageFromBank();
     }
   }, true);
