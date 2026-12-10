@@ -24603,7 +24603,12 @@ function wyStrongKeyPart() {
 
   function refreshAll() {
     if (applyClassRestriction()) { try { window.updateSubjectOptionsForClass(); } catch (e) {} }
-    if (applyMediumRestriction()) { try { window.handleMediumOrClassChange(); } catch (e) {} }
+    if (applyMediumRestriction()) {
+      // ಮಾಧ್ಯಮ ತಾನಾಗಿ ಬದಲಾದರೆ change ಘಟನೆ ಕಳುಹಿಸು → ಪಾಠಗಳು, ಖರೀದಿ ಸೂಚನೆ, ಸರಳ ಜನರೇಟರ್ ಎಲ್ಲವೂ ಹೊಸ ಮಾಧ್ಯಮಕ್ಕೆ
+      var mdSel = document.getElementById('cfg-medium');
+      if (mdSel) mdSel.dispatchEvent(new Event('change', { bubbles: true }));
+      else { try { window.handleMediumOrClassChange(); } catch (e) {} }
+    }
     try { if (window.wySyncSchoolEnBox) window.wySyncSchoolEnBox(); } catch (e) {}
     applySessionSchoolEn(false);
   }
@@ -24763,6 +24768,40 @@ function wyStrongKeyPart() {
   function packLabel(k) { return packTitle(k) + (packMedium(k) ? ' · ' + packMedium(k) : ''); }
   window.wyPackLabel = packLabel;
 
+  // ---------- 🌟 ಮೊಬೈಲ್-ಲಾಗಿನ್ ಸದಸ್ಯರಿಗೂ ವಿಷಯ ಪಟ್ಟಿಯಲ್ಲಿ NMMS (8ನೇ) + ಪ್ರವೇಶ ಪರೀಕ್ಷೆಗಳು (6ನೇ) ----------
+  // (ಹಳೆಯ ಕೋಡ್ ಇವನ್ನು ಶಾಲೆ / ಸ್ಪರ್ಧಾತ್ಮಕ Key ಖಾತೆಗಳಿಗೆ ಮಾತ್ರ ಸೇರಿಸುತ್ತಿತ್ತು → ಸ್ಪರ್ಧಾ ಕಾಂಬೋ ಕೊಟ್ಟರೂ ಕಾಣುತ್ತಿರಲಿಲ್ಲ)
+  // ಖರೀದಿಸದಿದ್ದರೆ ಎಂದಿನಂತೆ 🔒 ಸೂಚನೆ / ಉಚಿತ ಪ್ರಯೋಗ.
+  var NMMS_OPT = ['NMMS GMAT (ಪತ್ರಿಕೆ 1 - ಬೌದ್ಧಿಕ ಸಾಮರ್ಥ್ಯ)', 'NMMS SAT (ಪತ್ರಿಕೆ 2 - ಶೈಕ್ಷಣಿಕ ಸಾಮರ್ಥ್ಯ)'];
+  function addMemberCompetitiveSubjects() {
+    if (sessionStorage.getItem('wy_is_admin') === 'true') return;
+    var s = lsGet('wy_active_session', null);
+    if (!s || !s.isLoggedIn || !s.member) return;
+    var cl = $('cfg-class'), sb = $('cfg-subject'); if (!cl || !sb) return;
+    var g = parseInt(String(cl.value || '').replace(/\D/g, '')) || 0;
+    var want = (g === 8 ? NMMS_OPT.slice() : []).concat(exams().filter(function (e) { return (e.classes || []).indexOf(g) !== -1; }).map(function (e) { return e.name; }));
+    if (!want.length) return;
+    var cur = sb.value;
+    Array.from(sb.options).forEach(function (o) { if (!o.value) o.remove(); });   // "🔒 ವಿಷಯ ಲಭ್ಯವಿಲ್ಲ" ಸಂದೇಶ
+    want.forEach(function (v) {
+      if (Array.from(sb.options).some(function (o) { return o.value === v || (/NMMS/.test(v) && /NMMS/.test(o.value) && /GMAT/.test(o.value) === /GMAT/.test(v)); })) return;
+      var o = document.createElement('option');
+      o.value = v; o.textContent = '🌟 ' + v; o.className = 'font-black text-amber-900 bg-amber-50';
+      sb.appendChild(o);
+    });
+    if (cur && Array.from(sb.options).some(function (o) { return o.value === cur; })) sb.value = cur;
+    else if (sb.options.length && sb.selectedIndex < 0) sb.selectedIndex = 0;
+  }
+  (function () {
+    var prevSO = window.updateSubjectOptionsForClass;
+    if (typeof prevSO !== 'function') return;
+    window.updateSubjectOptionsForClass = function () {
+      var r = prevSO.apply(this, arguments);
+      try { addMemberCompetitiveSubjects(); } catch (e) {}
+      return r;
+    };
+    try { updateSubjectOptionsForClass = window.updateSubjectOptionsForClass; } catch (e) {}
+  })();
+
   // ---------- ಸದಸ್ಯರ ಲಾಗಿನ್ (Firebase Auth, ಮೊಬೈಲ್@withyouqp.in) ----------
   var MEM = { profile: null, packs: {}, trial: 0, orders: [], loaded: false, credit: 0, refCount: 0, refEarned: 0 };
   // ---------- 🎟️ ಕೂಪನ್ / ಸ್ನೇಹಿತರ ಶಿಫಾರಸು / ಬಹುಮಾನ (/config/promo) ----------
@@ -24879,8 +24918,10 @@ function wyStrongKeyPart() {
     // ಪ್ಯಾಕ್ ಹೆಸರಿನಿಂದಲೇ ಮಾಧ್ಯಮ (sub:/st:/cls:/stg:/sch:/all: + kn|en|bi) — ಪ್ರಶ್ನೆ ಬ್ಯಾಂಕ್ ಪಟ್ಟಿ ಲೋಡ್ ಆಗುವುದಕ್ಕೆ ಕಾಯಬೇಕಿಲ್ಲ
     activePacks().forEach(function (k) { var q = String(k).split(':'); if (['sub', 'st', 'cls', 'stg', 'sch', 'all'].indexOf(q[0]) !== -1 && LONG[q[1]] && fromPacks.indexOf(LONG[q[1]]) === -1) fromPacks.push(LONG[q[1]]); });
     if (!reg.length && !fromPacks.length) return null;
-    // ಪ್ಯಾಕ್‌ನ ಮಾಧ್ಯಮ ಮೊದಲು (ಉದಾ: ದ್ವಿಭಾಷಾ ಮಾತ್ರ ಖರೀದಿಸಿದವರಿಗೆ ದ್ವಿಭಾಷಾ ಆಯ್ಕೆಯಾಗಿ ಬರಲಿ)
-    fromPacks.forEach(add); reg.forEach(add);
+    // ಶಾಲಾ ವಿಷಯಗಳ ಪ್ಯಾಕ್ ಇದ್ದರೆ: ಆ ಪ್ಯಾಕ್‌ಗಳ ಮಾಧ್ಯಮ ಮಾತ್ರ (ನೋಂದಣಿಯಲ್ಲಿ ಆರಿಸಿದ ಮಾಧ್ಯಮ ಸೇರಿಸುವುದಿಲ್ಲ)
+    //   ಉದಾ: ನೋಂದಣಿಯಲ್ಲಿ ಕನ್ನಡ ಮಾಧ್ಯಮ, ಆದರೆ Admin ದ್ವಿಭಾಷಾ ಪ್ಯಾಕ್ ಮಾತ್ರ ಕೊಟ್ಟರೆ → ದ್ವಿಭಾಷಾ ಮಾತ್ರ.
+    // ಯಾವ ಶಾಲಾ ಪ್ಯಾಕ್ ಇಲ್ಲದಿದ್ದರೆ (ಹೊಸಬರು / NMMS ಮಾತ್ರ): ನೋಂದಣಿಯ ಮಾಧ್ಯಮ (ಉಚಿತ ಪ್ರಯೋಗಕ್ಕಾಗಿ)
+    if (fromPacks.length) fromPacks.forEach(add); else reg.forEach(add);
     return got.length ? got : null;
   }
   window.wyMemberMediums = function () { return memberMediums(MEM.profile || {}); };
