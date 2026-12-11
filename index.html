@@ -29396,7 +29396,7 @@ function wyRobustParse(raw) {
   window.__wyTickFit = true;
 
   var LS_TICK = 'wy_mcq_answer_style', LS_FIT = 'wy_page_fit';
-  var MIN_ZOOM = 0.75;               // ಇದಕ್ಕಿಂತ ಚಿಕ್ಕ ಅಕ್ಷರ ಓದಲು ಕಷ್ಟ
+  var MIN_ZOOM = 0.9;                // ಇದಕ್ಕಿಂತ ಚಿಕ್ಕ ಅಕ್ಷರ ಮಾಡುವುದಿಲ್ಲ — ಹೊಂದದಿದ್ದರೆ ಪುಟ ಹೆಚ್ಚಾಗುತ್ತದೆ
   var C_EDGE = 6, C_GAP = 3;         // compact: border ಕಾಗದದ ಅಂಚಿನಿಂದ 6mm, ಅಕ್ಷರ border ನಿಂದ 3mm
   var C_INSET = C_EDGE + C_GAP;
   var MM = 96 / 25.4;                // 1mm = px
@@ -29576,7 +29576,7 @@ function wyRobustParse(raw) {
       if (z <= MIN_ZOOM + 0.001) {
         var hz2 = measureHeight(sheet, widthPx / z) * z;
         if (hz2 > avail && typeof showToast === 'function') {
-          showToast('⚠️ ಪ್ರಶ್ನೆಗಳು ಹೆಚ್ಚಿರುವುದರಿಂದ ' + n + ' ಪುಟಕ್ಕೆ ಪೂರ್ತಿ ಹೊಂದುತ್ತಿಲ್ಲ — ಉತ್ತರದ ಸಾಲು (- Line) ಅಥವಾ ಪ್ರಶ್ನೆಗಳನ್ನು ಕಡಿಮೆ ಮಾಡಿ, ಅಥವಾ "ಕೇವಲ ಪ್ರಶ್ನೆಪತ್ರಿಕೆ" ಆಯ್ಕೆಮಾಡಿ.', 'error');
+          showToast('ℹ️ ಪ್ರಶ್ನೆಗಳು ಹೆಚ್ಚಿರುವುದರಿಂದ ಅಕ್ಷರ ಚಿಕ್ಕದಾಗದಂತೆ ' + n + ' ಪುಟಕ್ಕಿಂತ ಹೆಚ್ಚು ಪುಟ ಬರುತ್ತದೆ.', 'info');
         }
       }
     });
@@ -29596,15 +29596,70 @@ function wyRobustParse(raw) {
     }
     if (f && !f.__wy) {
       f.__wy = true;
-      var fv = lsGet(LS_FIT); if (fv && Array.prototype.some.call(f.options, function (o) { return o.value === fv; })) f.value = fv;
+      var fv = lsGet(LS_FIT); if (fv && (fv === 'normal' || fv === 'compact') && Array.prototype.some.call(f.options, function (o) { return o.value === fv; })) f.value = fv;
       f.addEventListener('change', function () {
         lsSet(LS_FIT, f.value); syncCompactClass();
         if (typeof showToast === 'function' && fitPages()) showToast('📄 Print ಮಾಡುವಾಗ ಪ್ರಶ್ನೆಪತ್ರಿಕೆ ' + fitPages() + ' ಪುಟದಲ್ಲಿ ಬರುವಂತೆ ಹೊಂದಿಸಲಾಗುತ್ತದೆ', 'info');
       });
     }
     syncCompactClass();
+    buildBar();
+  }
+
+  // ---------- ಪತ್ರಿಕೆಯ ಮೇಲೆಯೇ ಕಾಣುವ ಬಟನ್ ಪಟ್ಟಿ (Print ಬಟನ್ ಕೆಳಗೆ) ----------
+  var BAR_CSS = [
+    '#wy-fit-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:10px 16px;background:#fffbeb;border-bottom:1px solid #fde68a;font-family:inherit;}',
+    '#wy-fit-bar .wy-fb-grp{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}',
+    '#wy-fit-bar .wy-fb-lbl{font-size:12px;font-weight:800;color:#78350f;}',
+    '#wy-fit-bar .wy-fb-seg{display:inline-flex;border:1px solid #d97706;border-radius:10px;overflow:hidden;background:#fff;}',
+    '#wy-fit-bar .wy-fb-seg button{border:0;background:#fff;color:#92400e;font-size:12px;font-weight:800;padding:6px 11px;cursor:pointer;line-height:1.2;}',
+    '#wy-fit-bar .wy-fb-seg button + button{border-left:1px solid #fcd34d;}',
+    '#wy-fit-bar .wy-fb-seg button.on{background:#d97706;color:#fff;}',
+    '@media print{#wy-fit-bar{display:none!important;}}'
+  ].join('\n');
+  var MCQ_ITEMS = [['line', '✍️ ಉತ್ತರದ ಗೆರೆ'], ['tick', '☐ ಟಿಕ್ ಮಾರ್ಕ್ ಚೌಕ']];
+  var FIT_ITEMS = [['normal', 'ಸಾಮಾನ್ಯ'], ['compact', 'ಕಡಿಮೆ ಅಂತರ'], ['fit2', '2 ಪುಟ'], ['fit1', '1 ಪುಟ']];
+  function segHtml(key, items, cur) {
+    return '<div class="wy-fb-seg">' + items.map(function (it) {
+      return '<button type="button" data-wy-' + key + '="' + it[0] + '"' + (it[0] === cur ? ' class="on"' : '') + '>' + it[1] + '</button>';
+    }).join('') + '</div>';
+  }
+  function paintBar() {
+    var bar = document.getElementById('wy-fit-bar'); if (!bar) return;
+    var t = document.getElementById('cfg-mcq-answer-style'), f = document.getElementById('cfg-page-fit');
+    bar.innerHTML =
+      '<div class="wy-fb-grp"><span class="wy-fb-lbl">MCQ ಉತ್ತರ:</span>' + segHtml('mcq', MCQ_ITEMS, t ? t.value : 'line') + '</div>' +
+      '<div class="wy-fb-grp"><span class="wy-fb-lbl">Print ಪುಟಗಳು:</span>' + segHtml('fit', FIT_ITEMS, f ? f.value : 'normal') + '</div>';
+  }
+  function buildBar() {
+    var area = document.getElementById('print-area');
+    if (!area || !area.parentNode) return;
+    if (!document.getElementById('wy-fit-bar-style')) {
+      var st = document.createElement('style'); st.id = 'wy-fit-bar-style'; st.textContent = BAR_CSS; document.head.appendChild(st);
+    }
+    var bar = document.getElementById('wy-fit-bar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'wy-fit-bar';
+      bar.className = 'no-print';
+      area.parentNode.insertBefore(bar, area);
+      bar.addEventListener('click', function (e) {
+        var b = e.target.closest('button'); if (!b) return;
+        var sel = null, val = null;
+        if (b.hasAttribute('data-wy-mcq')) { sel = document.getElementById('cfg-mcq-answer-style'); val = b.getAttribute('data-wy-mcq'); }
+        else if (b.hasAttribute('data-wy-fit')) { sel = document.getElementById('cfg-page-fit'); val = b.getAttribute('data-wy-fit'); }
+        if (!sel || sel.value === val) return;
+        sel.value = val;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      ['cfg-mcq-answer-style', 'cfg-page-fit'].forEach(function (id) {
+        var e = document.getElementById(id); if (e) e.addEventListener('change', paintBar);
+      });
+    }
+    paintBar();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initControls); else initControls();
+  setTimeout(buildBar, 1500); setTimeout(buildBar, 4000);
 })();
 </script>
 </body>
