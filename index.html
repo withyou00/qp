@@ -14407,7 +14407,7 @@ window.renderStudentExamPaperInterface = function(quiz) {
 
       <div class="space-y-4">
         ${quiz.questions.map(function(q, qIdx) {
-          var hasOptions = (q.a && q.b);
+          var hasOptions = !!((q.a && q.b) || (q.img_a && q.img_b));   // ಚಿತ್ರ ಮಾತ್ರ ಇರುವ ಆಯ್ಕೆಗಳಿಗೂ tick
           return `
             <div class="bg-white p-5 rounded-3xl shadow-sm border border-slate-200 space-y-3" id="q-card-${qIdx}">
               <div class="flex items-start gap-2.5">
@@ -14863,7 +14863,7 @@ window.renderStudentExamPaperInterface = function(quiz) {
 
       <div class="space-y-4">
         ${quiz.questions.map(function(q, qIdx) {
-          var hasOptions = (q.a && q.b);
+          var hasOptions = !!((q.a && q.b) || (q.img_a && q.img_b));   // ಚಿತ್ರ ಮಾತ್ರ ಇರುವ ಆಯ್ಕೆಗಳಿಗೂ tick
           return `
             <div class="bg-white p-5 rounded-3xl shadow-sm border border-slate-200 space-y-3" id="q-card-${qIdx}">
               <div class="flex items-start gap-2.5">
@@ -29660,6 +29660,130 @@ function wyRobustParse(raw) {
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initControls); else initControls();
   setTimeout(buildBar, 1500); setTimeout(buildBar, 4000);
+})();
+
+// =========================================================================
+// 📚 ಆಯ್ಕೆ ಮಾಡಿದ ಪ್ರತಿ ಪಾಠದಿಂದಲೂ ಪ್ರಶ್ನೆ ಬರಬೇಕು
+//    ಅಂಕ ಮತ್ತು ಪ್ರಶ್ನೆಗಳ ಸಂಖ್ಯೆ ಬದಲಾಗದಂತೆ, ಒಂದೇ ಅಂಕದ ಪ್ರಶ್ನೆಗಳನ್ನು ಅದಲುಬದಲು ಮಾಡುತ್ತದೆ.
+// =========================================================================
+(function installChapterCoverage() {
+  var prev = window.solveStrictExactExamMath;
+  if (typeof prev !== 'function') return;
+  var noteTimer = null;
+
+  function val(id) { return String((document.getElementById(id) || {}).value || ''); }
+  function marksOf(q) { return Math.max(1, Math.min(5, parseInt(getExactQuestionMarks(q), 10) || 1)); }
+  function chapOf(q) { return String((q && q.chapter) || '').trim(); }
+  function isMatch(q) { return typeof isMatchQuestion === 'function' && !!isMatchQuestion(q); }
+  function typeOf(q) { return typeof getCanonicalQuestionType === 'function' ? getCanonicalQuestionType(q) : ''; }
+
+  function cover(chosen, pool, selectedTypes) {
+    var sel = (typeof appState !== 'undefined' && appState.activeSelectedChapters) || [];
+    var bank = (typeof appState !== 'undefined' && appState.activeSubjectQuestions) || [];
+    var fresh = new Set(pool), used = new Set(chosen);
+    // ಹೊಸ ಪ್ರಶ್ನೆಗಳು ಮುಗಿದ ಪಾಠಕ್ಕೆ ಪೂರ್ಣ ಬ್ಯಾಂಕ್‌ನಿಂದ
+    var all = pool.concat(bank.filter(function (q) {
+      return q && !fresh.has(q) && sel.length && isChapterMatchedFlexibly(q.chapter, sel) &&
+        (!selectedTypes || !selectedTypes.length || selectedTypes.indexOf(typeOf(q)) !== -1);
+    }));
+    var chapters = [], byChap = {}, count = {};
+    all.forEach(function (q) {
+      var c = chapOf(q);
+      if (!byChap[c]) { byChap[c] = []; chapters.push(c); count[c] = 0; }
+      byChap[c].push(q);
+    });
+    var out = chosen.slice();
+    out.forEach(function (q) { var c = chapOf(q); count[c] = (count[c] || 0) + 1; });
+    var matches = out.filter(isMatch).length;
+
+    function free(c, m, likeType, wasMatch) {
+      var list = (byChap[c] || []).filter(function (q) {
+        if (used.has(q) || marksOf(q) !== m) return false;
+        return !isMatch(q) || wasMatch || matches === 0;
+      });
+      if (!list.length) return null;
+      var best = -1, top = [];
+      list.forEach(function (q) {
+        var s = (fresh.has(q) ? 2 : 0) + (typeOf(q) === likeType ? 1 : 0);
+        if (s > best) { best = s; top = [q]; } else if (s === best) top.push(q);
+      });
+      return top[Math.floor(Math.random() * top.length)];
+    }
+    function put(i, q) {
+      var old = out[i];
+      used.delete(old); used.add(q);
+      count[chapOf(old)]--; count[chapOf(q)]++;
+      if (isMatch(old)) matches--;
+      if (isMatch(q)) matches++;
+      out[i] = q;
+    }
+    // ಹೆಚ್ಚು ಪ್ರಶ್ನೆ ಇರುವ ಪಾಠದಿಂದ ಕಡಿಮೆ ಇರುವ ಪಾಠಕ್ಕೆ (ಒಂದೇ ಅಂಕ)
+    function moveOne() {
+      var low = chapters.slice().sort(function (a, b) { return count[a] - count[b]; });
+      for (var l = 0; l < low.length; l++) {
+        var to = low[l];
+        var order = out.map(function (q, i) { return i; }).sort(function (a, b) {
+          return (count[chapOf(out[b])] - count[chapOf(out[a])]) || (Math.random() - 0.5);
+        });
+        for (var k = 0; k < order.length; k++) {
+          var i = order[k], old = out[i];
+          if (count[chapOf(old)] - count[to] < 2) break;
+          var q = free(to, marksOf(old), typeOf(old), isMatch(old));
+          if (q) { put(i, q); return true; }
+        }
+      }
+      return false;
+    }
+    // ಒಂದೇ ಅಂಕದ ಪ್ರಶ್ನೆ ಸಿಗದಿದ್ದರೆ: ಎರಡು ಅದಲುಬದಲು (ಒಟ್ಟು ಅಂಕ ಅಷ್ಟೇ ಉಳಿಯುತ್ತದೆ)
+    function addByPair(to) {
+      for (var i = 0; i < out.length; i++) {
+        var a = out[i];
+        if (count[chapOf(a)] < 2) continue;
+        for (var m = 1; m <= 5; m++) {
+          var x = free(to, m, typeOf(a), isMatch(a));
+          if (!x) continue;
+          var need = marksOf(a) - m;   // ಎರಡನೇ ಬದಲಾವಣೆಯಲ್ಲಿ ಸರಿದೂಗಿಸಬೇಕಾದ ಅಂಕ
+          for (var j = 0; j < out.length; j++) {
+            var b = out[j];
+            if (j === i || marksOf(b) + need < 1 || marksOf(b) + need > 5) continue;
+            var y = free(chapOf(b), marksOf(b) + need, typeOf(b), isMatch(b));
+            if (y && y !== x) { put(i, x); put(j, y); return true; }
+          }
+        }
+      }
+      return false;
+    }
+    var guard = 0;
+    while (guard++ < 500 && moveOne()) {}
+    chapters.forEach(function (c) { if (!count[c] && addByPair(c)) { while (guard++ < 500 && moveOne()) {} } });
+
+    // ಸಾಧ್ಯವಾಗದಿದ್ದರೆ ಶಿಕ್ಷಕರಿಗೆ ತಿಳಿಸುವುದು
+    var names = sel.length ? sel : chapters;
+    var missing = names.filter(function (n) {
+      return !out.some(function (q) { return isChapterMatchedFlexibly(q.chapter, [n]); });
+    });
+    clearTimeout(noteTimer);
+    if (missing.length && typeof showToast === 'function') {
+      noteTimer = setTimeout(function () {
+        showToast(names.length > out.length
+          ? 'ℹ️ ' + names.length + ' ಪಾಠಗಳಿಗೆ ' + out.length + ' ಪ್ರಶ್ನೆಗಳು ಸಾಲುವುದಿಲ್ಲ — ' + missing.length + ' ಪಾಠಗಳು ಬಿಟ್ಟುಹೋಗಿವೆ. ಪ್ರಶ್ನೆಗಳ ಸಂಖ್ಯೆ ಹೆಚ್ಚಿಸಿ.'
+          : 'ℹ️ ಈ ಪಾಠಗಳಿಂದ ಪ್ರಶ್ನೆ ಸೇರಿಸಲು ಆಗಲಿಲ್ಲ (ಆಯ್ಕೆಮಾಡಿದ ಅಂಕ/ಪ್ರಕಾರದ ಪ್ರಶ್ನೆ ಇಲ್ಲ): ' + missing.join(', '), 'info');
+      }, 2500);
+    }
+    return out;
+  }
+
+  window.solveStrictExactExamMath = function (pool, targetMarks, targetCount, selectedTypes) {
+    var res = prev.apply(this, arguments);
+    try {
+      var g = parseInt(val('cfg-class').replace(/\D/g, ''), 10);
+      var subj = val('cfg-subject');
+      var isSAT = /SAT|ಶೈಕ್ಷಣಿಕ ಸಾಮರ್ಥ್ಯ/.test(subj) && !/GMAT|ಬೌದ್ಧಿಕ/.test(subj);   // SAT: ಅಧಿಕೃತ ಹಂಚಿಕೆ ಹಾಗೆಯೇ
+      if (!(g >= 1 && g <= 3) && !isSAT && res && res.length) return cover(res, pool, selectedTypes);
+    } catch (e) { console.warn('chapter coverage', e); }
+    return res;
+  };
+  try { solveStrictExactExamMath = window.solveStrictExactExamMath; } catch (e) {}
 })();
 </script>
 </body>
